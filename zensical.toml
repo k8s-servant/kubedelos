@@ -42,6 +42,8 @@ nav = [
 
 [project.theme]
 language = "en"
+logo = "assets/logo.svg" # a copy of the UI's kubedelos/web/static/logo.svg; tests/test_docs_site.py keeps them equal
+favicon = "assets/logo.svg"
 features = [
   "content.action.edit",
   "content.code.copy",
@@ -63,12 +65,16 @@ toggle.name = "Switch to light mode"
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
+primary = "deep-purple"
+accent = "light-blue"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
+primary = "deep-purple"
+accent = "light-blue"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
