@@ -10,11 +10,12 @@ the workflow that uploaded them (trusted publishing). Verify them with
 [`pypi-attestations`](https://pypi.org/project/pypi-attestations/):
 
 ```bash
-pipx run pypi-attestations verify pypi --repository https://github.com/k8s-servant/kubedelos \
-  pypi:kubedelos-<release>-py3-none-any.whl pypi:kubedelos-<release>.tar.gz
+for file in kubedelos-<release>-py3-none-any.whl kubedelos-<release>.tar.gz; do
+  pipx run pypi-attestations verify pypi --repository https://github.com/k8s-servant/kubedelos "pypi:$file"
+done
 ```
 
-Each file prints `OK:`. A file uploaded from anywhere else fails with "provenance was signed by repository ...".
+It checks one file per call, and each prints `OK:`. A file uploaded from anywhere else fails with "provenance was signed by repository ...".
 
 ## The image and the chart
 
