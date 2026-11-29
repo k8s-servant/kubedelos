@@ -41,6 +41,8 @@ jobs:
   deploy:
     name: deploy
     needs: build
+    # workflow_dispatch can be started from any branch: publish only what is on main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write # publish the artifact
