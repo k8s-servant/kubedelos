@@ -72,7 +72,8 @@ cluster permissions, uv and the Helm chart.
 
 ## Documentation
 
-The [documentation index](docs/README.md) lists every guide. The main ones:
+The documentation is published at **[k8s-servant.github.io/kubedelos](https://k8s-servant.github.io/kubedelos/)**, and
+the [documentation index](docs/README.md) lists every guide. The main ones:
 
 | Guide | For |
 |---|---|

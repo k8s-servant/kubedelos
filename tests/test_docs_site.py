@@ -54,3 +54,7 @@ def test_the_docs_lock_pins_the_generator_of_docs_in():
     wanted = re.search(r"^zensical==(\S+)$", (ROOT / "requirements/docs.in").read_text(), re.M)
     locked = re.search(r"^zensical==(\S+) \\$", (ROOT / "requirements/docs.txt").read_text(), re.M)
     assert wanted and locked and wanted.group(1) == locked.group(1)
+
+
+def test_the_site_logo_is_the_ui_logo():
+    assert (DOCS / "assets/logo.svg").read_bytes() == (ROOT / "kubedelos/web/static/logo.svg").read_bytes()
