@@ -211,6 +211,54 @@ def _list_fact(list_fn, ns: str, may_be_absent: bool = False) -> tuple[list | No
         return None, "error"
 
 
+class _AcrossNamespaces:
+    """A namespaced list method served from one call across every namespace, when that call is allowed.
+
+    Listing namespace by namespace costs one API call per namespace and resource, which is slow on a big cluster. The
+    first call lists every namespace at once (``ns=None``) and later calls answer from it. If that list fails, it falls
+    back to the namespace's own list, so the outcome is what listing one by one gives: an identity with rights in some
+    namespaces only gets a 403 across all of them but still lists the ones it may. A 404 (a CRD that is not installed)
+    is the same answer for every namespace, so it is replayed instead of asked again.
+    """
+
+    def __init__(self, list_fn, enabled: bool) -> None:
+        self._list = list_fn
+        self._tried = not enabled
+        self._by_namespace: dict[str, list] | None = None
+        self._missing: ApiException | None = None
+
+    def __call__(self, ns: str, **kwargs) -> list:
+        if not self._tried:
+            self._tried = True
+            self._list_all(**kwargs)
+        if self._missing is not None:
+            raise ApiException(status=404, reason=self._missing.reason)
+        if self._by_namespace is not None:
+            return self._by_namespace.get(ns, [])
+        return self._list(ns, **kwargs)
+
+    def _list_all(self, **kwargs) -> None:
+        name = getattr(self._list, "__name__", "list")
+        try:
+            objs = self._list(None, **kwargs)
+        except ApiException as exc:
+            if exc.status == 404:
+                self._missing = exc
+                return
+            logger.debug("%s across namespaces failed (HTTP %s); listing namespace by namespace", name, exc.status)
+            return
+        except HTTPError as exc:
+            logger.debug("%s across namespaces failed (%s); listing namespace by namespace", name, type(exc).__name__)
+            return
+        grouped: dict[str, list] = {}
+        for obj in objs:
+            meta = obj.get("metadata", {}) if isinstance(obj, dict) else obj.metadata
+            ns = meta.get("namespace") if isinstance(meta, dict) else getattr(meta, "namespace", None)
+            if ns:
+                grouped.setdefault(ns, []).append(obj)
+        self._by_namespace = grouped
+
+
 class _Tally:
     """The per-namespace outcomes of one fact source, and the status and warning they add up to."""
 
@@ -320,10 +368,28 @@ def collect_inventory(api: KubeApi, settings: Settings) -> Inventory:
 
     pull_namespaces = set(settings.pod_pull_secret_namespaces)
 
+    # One list across every namespace instead of one per namespace (#20), unless the scope names its namespaces or picks
+    # them by label: those may be a few of many, and listing all of them would fetch every other namespace's objects.
+    across = not settings.namespaces and settings.namespace_selector is None and len(namespaces) > 1
+    lister = {
+        name: _AcrossNamespaces(getattr(api, name), across)
+        for name in (
+            "list_pods",
+            "list_deployments",
+            "list_statefulsets",
+            "list_cronjobs",
+            "list_services",
+            "list_ingresses",
+            "list_network_policies",
+            "list_service_accounts",
+            "list_httproutes",
+        )
+    }
+
     scanned: list[tuple[V1Namespace, list]] = []
     for ns in namespaces:
         try:
-            scanned.append((ns, _with_selector(api.list_pods, settings.selector, ns.metadata.name)))
+            scanned.append((ns, _with_selector(lister["list_pods"], settings.selector, ns.metadata.name)))
         except ApiException as exc:
             if not _is_forbidden(exc):
                 raise
@@ -346,7 +412,7 @@ def collect_inventory(api: KubeApi, settings: Settings) -> Inventory:
     if attack_surface:
         # A route may point at a Service in another namespace, so every namespace's routes come first.
         routes: list[dict] = []
-        route_lists = [_list_fact(api.list_httproutes, name, may_be_absent=True) for name in scanned_names]
+        route_lists = [_list_fact(lister["list_httproutes"], name, may_be_absent=True) for name in scanned_names]
         for found, outcome in route_lists:
             tallies["httproutes"].record(outcome)
             routes += found or []
@@ -390,10 +456,12 @@ def collect_inventory(api: KubeApi, settings: Settings) -> Inventory:
         owner, team = owners.resolve(ns, settings)
         lists = _NamespaceLists()
         if attack_surface:
-            lists.services = _record(tallies["services"], _list_fact(api.list_services, name))
-            lists.ingresses = _record(tallies["ingresses"], _list_fact(api.list_ingresses, name))
-            lists.network_policies = _record(tallies["network_policies"], _list_fact(api.list_network_policies, name))
-            accounts = _record(tallies["service_accounts"], _list_fact(api.list_service_accounts, name))
+            lists.services = _record(tallies["services"], _list_fact(lister["list_services"], name))
+            lists.ingresses = _record(tallies["ingresses"], _list_fact(lister["list_ingresses"], name))
+            lists.network_policies = _record(
+                tallies["network_policies"], _list_fact(lister["list_network_policies"], name)
+            )
+            accounts = _record(tallies["service_accounts"], _list_fact(lister["list_service_accounts"], name))
             if accounts is not None:
                 lists.sa_automount = {a.metadata.name: a.automount_service_account_token for a in accounts}
 
@@ -422,9 +490,9 @@ def collect_inventory(api: KubeApi, settings: Settings) -> Inventory:
                 )
                 return fact_builders.unknown(service_account)
 
-        deployments = _list_or_warn(api.list_deployments, "deployments", name, warnings, settings.selector)
-        statefulsets = _list_or_warn(api.list_statefulsets, "statefulsets", name, warnings, settings.selector)
-        cronjobs = _list_or_warn(api.list_cronjobs, "cronjobs", name, warnings, settings.selector)
+        deployments = _list_or_warn(lister["list_deployments"], "deployments", name, warnings, settings.selector)
+        statefulsets = _list_or_warn(lister["list_statefulsets"], "statefulsets", name, warnings, settings.selector)
+        cronjobs = _list_or_warn(lister["list_cronjobs"], "cronjobs", name, warnings, settings.selector)
 
         for pod in pods:
             ids = _status_ids(pod)

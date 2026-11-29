@@ -303,6 +303,7 @@ class FakeKubeApi:
         cluster_roles: list | None = None,
         cluster_role_bindings: list | None = None,
         missing: set[str] | None = None,  # list methods that answer HTTP 404, as for a CRD that is not installed
+        errors: dict[str, Exception] | None = None,  # list method -> error every call of it raises
     ) -> None:
         self.namespaces = namespaces or []
         self.pods = pods or {}
@@ -328,13 +329,31 @@ class FakeKubeApi:
         self.cluster_roles = cluster_roles or []
         self.cluster_role_bindings = cluster_role_bindings or []
         self.missing = missing or set()
+        self.errors = errors or {}
         self.calls: list[str] = []  # the name of every list method called
         self.secret_reads: list[tuple[str, str]] = []
         self.selectors: list[tuple[str, str | None]] = []
+        self.namespaces_asked: list[tuple[str, str | None]] = []  # (method, namespace); None is all namespaces
 
-    def _check(self, ns: str, resource: str) -> None:
+    def _check(self, ns: str | None, resource: str) -> None:
+        """403 for a forbidden namespace or resource. ``ns=None`` is the all-namespaces list, which needs rights in
+        every namespace: like the real API server, one forbidden namespace (or ``"*"``) refuses the whole list."""
+        if ns is None:
+            if self.forbidden or any(r == resource for r, _ in self.forbidden_resources):
+                raise ApiException(status=403, reason="Forbidden")
+            return
         if ns in self.forbidden or (resource, ns) in self.forbidden_resources:
             raise ApiException(status=403, reason="Forbidden")
+
+    def _namespaced(self, method: str, ns: str | None, resource: str, store: dict[str, list], label_selector) -> list:
+        """A workload list; ``ns=None`` answers every namespace's objects, as the all-namespaces call does."""
+        self.calls.append(method)
+        self.namespaces_asked.append((method, ns))
+        if method in self.errors:
+            raise self.errors[method]
+        self._check(ns, resource)
+        objs = [o for objs in store.values() for o in objs] if ns is None else store.get(ns, [])
+        return self._match(method, objs, label_selector)
 
     def _match(self, method: str, objs: list, label_selector: str | None) -> list:
         """Record the selector and filter by comma-ANDed ``k=v`` equality; the real API server parses the rest."""
@@ -355,24 +374,16 @@ class FakeKubeApi:
         return self._match("list_namespaces", self.namespaces, label_selector)
 
     def list_pods(self, ns, label_selector=None):
-        self.calls.append("list_pods")
-        self._check(ns, "pods")
-        return self._match("list_pods", self.pods.get(ns, []), label_selector)
+        return self._namespaced("list_pods", ns, "pods", self.pods, label_selector)
 
     def list_deployments(self, ns, label_selector=None):
-        self.calls.append("list_deployments")
-        self._check(ns, "deployments")
-        return self._match("list_deployments", self.deployments.get(ns, []), label_selector)
+        return self._namespaced("list_deployments", ns, "deployments", self.deployments, label_selector)
 
     def list_statefulsets(self, ns, label_selector=None):
-        self.calls.append("list_statefulsets")
-        self._check(ns, "statefulsets")
-        return self._match("list_statefulsets", self.statefulsets.get(ns, []), label_selector)
+        return self._namespaced("list_statefulsets", ns, "statefulsets", self.statefulsets, label_selector)
 
     def list_cronjobs(self, ns, label_selector=None):
-        self.calls.append("list_cronjobs")
-        self._check(ns, "cronjobs")
-        return self._match("list_cronjobs", self.cronjobs.get(ns, []), label_selector)
+        return self._namespaced("list_cronjobs", ns, "cronjobs", self.cronjobs, label_selector)
 
     def list_nodes(self):
         self.calls.append("list_nodes")
@@ -383,10 +394,13 @@ class FakeKubeApi:
     def _list(self, method: str, ns: str | None, resource: str, store: dict[str, list]) -> list:
         """A namespaced list; ``ns=None`` is the all-namespaces call, answering every namespace's entries."""
         self.calls.append(method)
+        self.namespaces_asked.append((method, ns))
+        if method in self.errors:
+            raise self.errors[method]
         if method in self.missing:
             raise ApiException(status=404, reason="Not Found")
         if ns is None:
-            self._check("*", resource)
+            self._check(None, resource)
             return [o for objs in store.values() for o in objs]
         self._check(ns, resource)
         return store.get(ns, [])
