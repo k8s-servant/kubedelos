@@ -4,7 +4,8 @@
 # them with --require-hashes, so two builds of one commit install the same files and a changed hash fails the build.
 # One lock serves amd64 and arm64: it is resolved for the image's Python on musl Linux and lists the hashes of every
 # file each pinned release publishes. It also locks requirements/docs.txt (the docs site generator, from
-# requirements/docs.in), for the GitHub runners' glibc Linux. Needs uv. Run it after changing a dependency;
+# requirements/docs.in), for x86_64 glibc Linux and Python 3.14 only, as the docs workflows run it: on another runner
+# or Python its hashed install fails loudly. Needs uv. Run it after changing a dependency;
 # tests/test_packaging.py fails when the lock no longer satisfies pyproject.toml.
 set -euo pipefail
 
