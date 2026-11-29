@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.1](https://github.com/k8s-servant/kubedelos/compare/v0.6.0...v0.6.1) (2026-11-29)
+
+
+### Performance
+
+* list pods and workloads across all namespaces in one call when the scope allows ([#113](https://github.com/k8s-servant/kubedelos/issues/113)) ([144c7c3](https://github.com/k8s-servant/kubedelos/commit/144c7c31ebeed714a2668fedbee5c08a614dfe90))
+
+
+### Documentation
+
+* add a security model page and a verifying releases page ([#115](https://github.com/k8s-servant/kubedelos/issues/115)) ([0c0ee24](https://github.com/k8s-servant/kubedelos/commit/0c0ee245d3f036fbec84620e0b9d6c1d5e790c62))
+* add the kubedelos logo to the docs site and link the site from the readme and pypi ([#118](https://github.com/k8s-servant/kubedelos/issues/118)) ([2ea76c8](https://github.com/k8s-servant/kubedelos/commit/2ea76c8edc275730215d20c3baf131cf96825cef))
+* publish the documentation site to github pages with zensical ([#117](https://github.com/k8s-servant/kubedelos/issues/117)) ([fce2830](https://github.com/k8s-servant/kubedelos/commit/fce28309bf0dfda44d09b84c8653a1f47041129a))
+
 ## [0.6.0](https://github.com/k8s-servant/kubedelos/compare/v0.5.0...v0.6.0) (2026-11-27)
 
 
