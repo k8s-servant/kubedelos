@@ -30,6 +30,11 @@ The same image used by many pods is scanned once. Images are grouped by digest (
 digest) and by platform: each image is scanned for the OS and architecture of the node it runs on (`linux/amd64`,
 `linux/arm64` and so on).
 
+When the scope doesn't name its namespaces or pick them by label, kubedelos lists each kind of resource across every
+namespace in one call, fetched 500 objects at a time, and drops the namespaces the scope leaves out. Otherwise, and
+whenever your identity may not list a resource across all namespaces, it lists namespace by namespace, so an identity
+with rights in only some namespaces still scans those.
+
 A namespace or resource your identity may not list is skipped with a warning, and the run is marked incomplete, so a
 gap never reads as "no findings". A forbidden node list only costs detail: the platform falls back to the most common
 one. [What a scan covers](#what-a-scan-covers) lists the selectors and exclusions.

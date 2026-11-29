@@ -14,6 +14,7 @@ from fakes import (
     service_account,
 )
 from kubernetes.client import V1ContainerPort, V1ObjectMeta, V1SecurityContext
+from kubernetes.client.rest import ApiException
 
 from kubedelos.config import Settings
 from kubedelos.kube import facts as fact_builders
@@ -131,7 +132,8 @@ def test_inventory_forbidden_namespace_skipped():
         pods={"ok": [pod("p", "ok")], "secret": [pod("q", "secret")]},
         forbidden={"secret"},
     )
-    items, warnings = collect(api, Settings())
+    # Without attack-surface facts: the forbidden namespace would also make the cluster-wide RBAC lists partial.
+    items, warnings = collect(api, Settings(attack_surface=False))
     assert [w.namespace for i in items for w in i.workloads] == ["ok"]
     assert warnings == [InventoryWarning("skipped namespace secret: forbidden", coverage=True)]
 
@@ -811,3 +813,126 @@ def test_collect_still_returns_two_values():
     items, warnings = collect(api, Settings())
     assert len(items) == 1 and warnings == []
     assert isinstance(next(iter(items[0].facts)), Workload)
+
+
+# Listing across namespaces (#20): one cluster-wide call per resource when no namespaces are named.
+
+NAMESPACED = (
+    "list_pods",
+    "list_deployments",
+    "list_statefulsets",
+    "list_cronjobs",
+    "list_services",
+    "list_ingresses",
+    "list_network_policies",
+    "list_service_accounts",
+    "list_httproutes",
+)
+
+
+def _three_namespaces(**kw) -> FakeKubeApi:
+    return FakeKubeApi(
+        namespaces=[namespace("a"), namespace("b"), namespace("c")],
+        pods={"a": [pod("p", "a")], "b": [pod("q", "b", image="redis:7")], "c": [pod("r", "c", image="busybox:1")]},
+        cronjobs={"b": [cronjob("nightly", "b", "alpine:3")]},
+        **kw,
+    )
+
+
+def _workloads(items) -> list[tuple[str, str]]:
+    return sorted((w.namespace, w.name) for i in items for w in i.workloads)
+
+
+def test_lists_each_resource_once_across_namespaces():
+    api = _three_namespaces()
+    items, warnings = collect(api, Settings())
+    assert _workloads(items) == [("a", "p"), ("b", "nightly"), ("b", "q"), ("c", "r")]
+    assert warnings == []
+    for method in NAMESPACED:
+        assert [ns for m, ns in api.namespaces_asked if m == method] == [None], method
+
+
+def test_across_namespaces_keeps_only_the_selected_namespaces():
+    api = _three_namespaces()
+    items, _ = collect(api, Settings(exclude_namespaces=["c"]))
+    assert _workloads(items) == [("a", "p"), ("b", "nightly"), ("b", "q")]
+    assert [ns for m, ns in api.namespaces_asked if m == "list_pods"] == [None]
+
+
+def test_across_namespaces_passes_the_label_selector():
+    api = FakeKubeApi(
+        namespaces=[namespace("a"), namespace("b")],
+        pods={"a": [pod("p", "a", labels={"app": "web"})], "b": [pod("q", "b", labels={"app": "db"})]},
+    )
+    items, _ = collect(api, Settings(selector="app=web"))
+    assert _workloads(items) == [("a", "p")]
+    assert ("list_pods", "app=web") in api.selectors
+    assert [ns for m, ns in api.namespaces_asked if m == "list_pods"] == [None]
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"namespaces": ["a", "b"]},  # named namespaces: list just those
+        {"namespace_selector": "team=x"},  # a selector may pick a few of many: listing all would fetch the rest
+    ],
+)
+def test_named_or_selected_namespaces_are_listed_one_by_one(kw):
+    api = FakeKubeApi(
+        namespaces=[namespace("a", labels={"team": "x"}), namespace("b", labels={"team": "x"}), namespace("c")],
+        pods={"a": [pod("p", "a")], "b": [pod("q", "b")], "c": [pod("r", "c")]},
+    )
+    items, _ = collect(api, Settings(**kw))
+    assert _workloads(items) == [("a", "p"), ("b", "q")]
+    assert sorted(ns for m, ns in api.namespaces_asked if m == "list_pods") == ["a", "b"]
+
+
+def test_a_single_namespace_is_listed_on_its_own():
+    api = FakeKubeApi(namespaces=[namespace("a")], pods={"a": [pod("p", "a")]})
+    collect(api, Settings())
+    assert [ns for m, ns in api.namespaces_asked if m == "list_pods"] == ["a"]
+
+
+def test_forbidden_across_namespaces_falls_back_namespace_by_namespace():
+    api = _three_namespaces(forbidden={"c"})
+    items, warnings = collect(api, Settings(attack_surface=False))
+    assert _workloads(items) == [("a", "p"), ("b", "nightly"), ("b", "q")]
+    assert warnings == [InventoryWarning("skipped namespace c: forbidden", coverage=True)]
+    assert [ns for m, ns in api.namespaces_asked if m == "list_pods"] == [None, "a", "b", "c"]
+
+
+def test_forbidden_fact_list_across_namespaces_falls_back():
+    api = _three_namespaces(
+        services={"a": [service("web", "a", {"app": "web"})]}, forbidden_resources={("services", "*")}
+    )
+    inventory = collect_inventory(api, Settings())
+    # Rights in each namespace, but not across all of them: listed one by one, so nothing is lost.
+    assert [ns for m, ns in api.namespaces_asked if m == "list_services"] == [None, "a", "b", "c"]
+    assert inventory.fact_sources["services"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "error", [ApiException(status=500, reason="boom"), urllib3.exceptions.ProtocolError("connection reset")]
+)
+def test_failed_list_across_namespaces_falls_back(error):
+    api = _three_namespaces()
+    calls = {"n": 0}
+    original = api.list_pods
+
+    def flaky(ns, label_selector=None):
+        calls["n"] += 1
+        if ns is None:
+            raise error
+        return original(ns, label_selector)
+
+    api.list_pods = flaky
+    items, _ = collect(api, Settings(attack_surface=False))
+    assert _workloads(items) == [("a", "p"), ("b", "nightly"), ("b", "q"), ("c", "r")]
+    assert calls["n"] == 4
+
+
+def test_missing_crd_across_namespaces_is_asked_once():
+    api = _three_namespaces(missing={"list_httproutes"})
+    inventory = collect_inventory(api, Settings())
+    assert api.calls.count("list_httproutes") == 1
+    assert inventory.fact_sources["httproutes"] == "absent"

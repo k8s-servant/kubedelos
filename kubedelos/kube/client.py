@@ -23,41 +23,43 @@ from kubedelos.config import Settings
 
 IN_CLUSTER = "in-cluster"
 REQUEST_TIMEOUT = (10, 120)  # (connect, read) seconds, so a hung API server cannot hang a scan forever
+PAGE_SIZE = 500  # objects per page of an all-namespaces list, as kubectl does, so no single response is huge
 
 
 class KubeApi(Protocol):
     def list_namespaces(self, label_selector: str | None = None) -> list[V1Namespace]:
         """Namespaces, optionally filtered by a label selector."""
 
-    def list_pods(self, ns: str, label_selector: str | None = None) -> list:
-        """Pods in ``ns``, optionally filtered by a label selector."""
+    def list_pods(self, ns: str | None, label_selector: str | None = None) -> list:
+        """Pods in ``ns`` (every namespace when None), optionally filtered by a label selector."""
 
-    def list_deployments(self, ns: str, label_selector: str | None = None) -> list:
-        """Deployments in ``ns``, optionally filtered by a label selector."""
+    def list_deployments(self, ns: str | None, label_selector: str | None = None) -> list:
+        """Deployments in ``ns`` (every namespace when None), optionally filtered by a label selector."""
 
-    def list_statefulsets(self, ns: str, label_selector: str | None = None) -> list:
-        """StatefulSets in ``ns``, optionally filtered by a label selector."""
+    def list_statefulsets(self, ns: str | None, label_selector: str | None = None) -> list:
+        """StatefulSets in ``ns`` (every namespace when None), optionally filtered by a label selector."""
 
-    def list_cronjobs(self, ns: str, label_selector: str | None = None) -> list:
-        """CronJobs in ``ns``, optionally filtered by a label selector."""
+    def list_cronjobs(self, ns: str | None, label_selector: str | None = None) -> list:
+        """CronJobs in ``ns`` (every namespace when None), optionally filtered by a label selector."""
 
     def list_nodes(self) -> list:
         """Cluster nodes, for each pod's platform."""
 
-    def list_services(self, ns: str) -> list:
-        """Services in ``ns``."""
+    def list_services(self, ns: str | None) -> list:
+        """Services in ``ns``, or in every namespace when ``ns`` is None."""
 
-    def list_service_accounts(self, ns: str) -> list:
-        """ServiceAccounts in ``ns``."""
+    def list_service_accounts(self, ns: str | None) -> list:
+        """ServiceAccounts in ``ns``, or in every namespace when ``ns`` is None."""
 
-    def list_ingresses(self, ns: str) -> list:
-        """Ingresses in ``ns``."""
+    def list_ingresses(self, ns: str | None) -> list:
+        """Ingresses in ``ns``, or in every namespace when ``ns`` is None."""
 
-    def list_network_policies(self, ns: str) -> list:
-        """NetworkPolicies in ``ns``."""
+    def list_network_policies(self, ns: str | None) -> list:
+        """NetworkPolicies in ``ns``, or in every namespace when ``ns`` is None."""
 
-    def list_httproutes(self, ns: str) -> list[dict]:
-        """Gateway API HTTPRoutes in ``ns``, as the plain dicts the custom-objects API returns."""
+    def list_httproutes(self, ns: str | None) -> list[dict]:
+        """Gateway API HTTPRoutes in ``ns`` (every namespace when None), as the plain dicts the custom-objects API
+        returns."""
 
     def list_roles(self, ns: str | None) -> list:
         """Roles in ``ns``, or in every namespace when ``ns`` is None."""
@@ -86,6 +88,19 @@ def _list_kwargs(label_selector: str | None) -> dict[str, object]:
     return kwargs
 
 
+def _all_pages(list_call, **kwargs) -> list:
+    """Every object of an all-namespaces list, :data:`PAGE_SIZE` at a time. An expired continue token (HTTP 410)
+    raises like any failed list, and the inventory then lists namespace by namespace."""
+    objs: list = []
+    token = None
+    while True:
+        page = list_call(limit=PAGE_SIZE, **kwargs, **({"_continue": token} if token else {}))
+        objs += page.items
+        token = getattr(page.metadata, "_continue", None) if page.metadata else None
+        if not token:
+            return objs
+
+
 class _RealKubeApi:
     def __init__(self, context_name: str) -> None:
         self._core = client.CoreV1Api()
@@ -99,37 +114,72 @@ class _RealKubeApi:
     def list_namespaces(self, label_selector: str | None = None) -> list[V1Namespace]:
         return self._core.list_namespace(**_list_kwargs(label_selector)).items
 
-    def list_pods(self, ns: str, label_selector: str | None = None) -> list:
+    def list_pods(self, ns: str | None, label_selector: str | None = None) -> list:
+        if ns is None:
+            return _all_pages(self._core.list_pod_for_all_namespaces, **_list_kwargs(label_selector))
         return self._core.list_namespaced_pod(ns, **_list_kwargs(label_selector)).items
 
-    def list_deployments(self, ns: str, label_selector: str | None = None) -> list:
+    def list_deployments(self, ns: str | None, label_selector: str | None = None) -> list:
+        if ns is None:
+            return _all_pages(self._apps.list_deployment_for_all_namespaces, **_list_kwargs(label_selector))
         return self._apps.list_namespaced_deployment(ns, **_list_kwargs(label_selector)).items
 
-    def list_statefulsets(self, ns: str, label_selector: str | None = None) -> list:
+    def list_statefulsets(self, ns: str | None, label_selector: str | None = None) -> list:
+        if ns is None:
+            return _all_pages(self._apps.list_stateful_set_for_all_namespaces, **_list_kwargs(label_selector))
         return self._apps.list_namespaced_stateful_set(ns, **_list_kwargs(label_selector)).items
 
-    def list_cronjobs(self, ns: str, label_selector: str | None = None) -> list:
+    def list_cronjobs(self, ns: str | None, label_selector: str | None = None) -> list:
+        if ns is None:
+            return _all_pages(self._batch.list_cron_job_for_all_namespaces, **_list_kwargs(label_selector))
         return self._batch.list_namespaced_cron_job(ns, **_list_kwargs(label_selector)).items
 
     def list_nodes(self) -> list:
         return self._core.list_node(_request_timeout=REQUEST_TIMEOUT).items
 
-    def list_services(self, ns: str) -> list:
+    def list_services(self, ns: str | None) -> list:
+        if ns is None:
+            return _all_pages(self._core.list_service_for_all_namespaces, _request_timeout=REQUEST_TIMEOUT)
         return self._core.list_namespaced_service(ns, _request_timeout=REQUEST_TIMEOUT).items
 
-    def list_service_accounts(self, ns: str) -> list:
+    def list_service_accounts(self, ns: str | None) -> list:
+        if ns is None:
+            return _all_pages(self._core.list_service_account_for_all_namespaces, _request_timeout=REQUEST_TIMEOUT)
         return self._core.list_namespaced_service_account(ns, _request_timeout=REQUEST_TIMEOUT).items
 
-    def list_ingresses(self, ns: str) -> list:
+    def list_ingresses(self, ns: str | None) -> list:
+        if ns is None:
+            return _all_pages(self._networking.list_ingress_for_all_namespaces, _request_timeout=REQUEST_TIMEOUT)
         return self._networking.list_namespaced_ingress(ns, _request_timeout=REQUEST_TIMEOUT).items
 
-    def list_network_policies(self, ns: str) -> list:
+    def list_network_policies(self, ns: str | None) -> list:
+        if ns is None:
+            return _all_pages(self._networking.list_network_policy_for_all_namespaces, _request_timeout=REQUEST_TIMEOUT)
         return self._networking.list_namespaced_network_policy(ns, _request_timeout=REQUEST_TIMEOUT).items
 
-    def list_httproutes(self, ns: str) -> list[dict]:
+    def list_httproutes(self, ns: str | None) -> list[dict]:
+        if ns is None:
+            return self._all_routes()
         return self._custom.list_namespaced_custom_object(
             "gateway.networking.k8s.io", "v1", ns, "httproutes", _request_timeout=REQUEST_TIMEOUT
         )["items"]
+
+    def _all_routes(self) -> list[dict]:
+        routes: list[dict] = []
+        token = None
+        while True:
+            page = self._custom.list_cluster_custom_object(
+                "gateway.networking.k8s.io",
+                "v1",
+                "httproutes",
+                _request_timeout=REQUEST_TIMEOUT,
+                limit=PAGE_SIZE,
+                **({"_continue": token} if token else {}),
+            )
+            routes += page["items"]
+            token = (page.get("metadata") or {}).get("continue")
+            if not token:
+                return routes
 
     def list_roles(self, ns: str | None) -> list:
         if ns is None:

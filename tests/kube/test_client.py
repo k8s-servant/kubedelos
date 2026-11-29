@@ -434,3 +434,67 @@ def test_cluster_keys_fingerprint_the_first_certificate_of_a_bundle(tmp_path):
     kubeconfig = _write_yaml(tmp_path / "config", clusters, {"x": "bundle", "y": "single"})
     keys = kube_client.cluster_keys(Settings(kubeconfig=kubeconfig))
     assert keys["x"] == keys["y"]
+
+
+def _paging_apis(monkeypatch, pages: int = 2):
+    """Recorders whose all-namespaces lists answer ``pages`` pages, each naming the next with a continue token."""
+    seen = []
+
+    def page(token, items):
+        last = int(token or 0) + 1 == pages
+        return items, (None if last else str(int(token or 0) + 1))
+
+    class Recorder:
+        def __getattr__(self, name):
+            def call(*args, **kwargs):
+                seen.append((name, args, kwargs))
+                items, token = page(kwargs.get("_continue"), [f"{name}-{kwargs.get('_continue') or 0}"])
+                return SimpleNamespace(items=items, metadata=SimpleNamespace(_continue=token))
+
+            return call
+
+    class CustomRecorder:
+        def list_cluster_custom_object(self, *args, **kwargs):
+            seen.append(("list_cluster_custom_object", args, kwargs))
+            items, token = page(kwargs.get("_continue"), [{"page": kwargs.get("_continue") or 0}])
+            return {"items": items, "metadata": {"continue": token} if token else {}}
+
+    for api in ("CoreV1Api", "AppsV1Api", "BatchV1Api", "NetworkingV1Api", "RbacAuthorizationV1Api"):
+        monkeypatch.setattr(kube_client.client, api, Recorder)
+    monkeypatch.setattr(kube_client.client, "CustomObjectsApi", CustomRecorder)
+    return seen
+
+
+def test_all_namespaces_lists_use_the_cluster_wide_calls_page_by_page(monkeypatch):
+    seen = _paging_apis(monkeypatch)
+    real = kube_client._RealKubeApi("my-cluster")
+    expected = {
+        real.list_pods: "list_pod_for_all_namespaces",
+        real.list_deployments: "list_deployment_for_all_namespaces",
+        real.list_statefulsets: "list_stateful_set_for_all_namespaces",
+        real.list_cronjobs: "list_cron_job_for_all_namespaces",
+        real.list_services: "list_service_for_all_namespaces",
+        real.list_service_accounts: "list_service_account_for_all_namespaces",
+        real.list_ingresses: "list_ingress_for_all_namespaces",
+        real.list_network_policies: "list_network_policy_for_all_namespaces",
+    }
+    for fn, method in expected.items():
+        seen.clear()
+        assert fn(None) == [f"{method}-0", f"{method}-1"]
+        assert [name for name, _, _ in seen] == [method, method]
+        first, second = (kw for _, _, kw in seen)
+        assert first == {"_request_timeout": kube_client.REQUEST_TIMEOUT, "limit": kube_client.PAGE_SIZE}
+        assert second == {**first, "_continue": "1"}
+
+    seen.clear()
+    assert real.list_httproutes(None) == [{"page": 0}, {"page": "1"}]
+    assert [args for _, args, _ in seen] == [("gateway.networking.k8s.io", "v1", "httproutes")] * 2
+    assert seen[1][2]["_continue"] == "1" and seen[1][2]["limit"] == kube_client.PAGE_SIZE
+
+
+def test_all_namespaces_workload_lists_pass_the_label_selector(monkeypatch):
+    seen = _paging_apis(monkeypatch, pages=1)
+    real = kube_client._RealKubeApi("my-cluster")
+    for fn in (real.list_pods, real.list_deployments, real.list_statefulsets, real.list_cronjobs):
+        fn(None, label_selector="app=web")
+    assert [kw["label_selector"] for _, _, kw in seen] == ["app=web"] * 4
