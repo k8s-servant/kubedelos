@@ -20,7 +20,7 @@ overview.
 ## Running it in a cluster
 
 - [Running kubedelos in a cluster](in-cluster.md): the Helm chart's values, storage, exposing the UI, the security
-  model and verifying a release.
+  model in a cluster.
 - [Example: oauth2-proxy behind Envoy Gateway](exposure-oauth2-proxy-envoy-gateway.md): a sign-in proxy in front of
   the UI.
 
@@ -37,6 +37,13 @@ On your machine, kubedelos uses your Docker logins; see [Install](install.md#pri
 
 - [How a scan works](how-scans-work.md): the inventory, what a scan covers, the caches and DBs, parallelism, time
   limits, failures and tuning a slow scan.
+
+## Security
+
+- [Security model](security-model.md): read-only cluster access, credentials, what leaves your machine, what is stored,
+  and how the local UI and the chart are locked down.
+- [Verifying a release](verifying-releases.md): the PyPI attestations, the cosign signatures of the image and the
+  chart, and the image's SBOM and provenance.
 
 ## Project
 

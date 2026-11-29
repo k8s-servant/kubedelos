@@ -272,26 +272,13 @@ better fix, or set `secureCookies: false`.
 
 ## Verifying a release
 
-The release signs the image and the chart in separate jobs, keylessly with cosign, using the workflow identity of
-`release-please.yml` on `main`. Verify before you install:
-
-```bash
-IDENTITY='^https://github.com/k8s-servant/kubedelos/\.github/workflows/release-please\.yml@refs/heads/main$'
-ISSUER=https://token.actions.githubusercontent.com
-
-cosign verify ghcr.io/k8s-servant/kubedelos:<release> \
-  --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
-
-cosign verify ghcr.io/k8s-servant/charts/kubedelos:<release> \
-  --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
-```
-
-The image also carries an SBOM and provenance attestations from the build. The workflows install their tools with the
-SHA-256 digests pinned in the workflow files.
+The image and the chart are signed keylessly with cosign and carry an SBOM and provenance. [Verifying a
+release](verifying-releases.md) has the commands.
 
 ## Related
 
 - [Install](install.md#in-a-cluster): installing the chart, also from a clone.
+- [Security model](security-model.md): both modes at a glance.
 - [Configuration](configuration.md): the variables behind the values.
 - Registries: [ACR](registries/acr.md), [ECR](registries/ecr.md), [GAR](registries/gar.md), [pull secrets](registries/pull-secrets.md).
 - [All guides](README.md)
