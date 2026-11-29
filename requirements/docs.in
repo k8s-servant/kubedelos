@@ -1,0 +1,2 @@
+# The docs site generator, for CI and .github/workflows/docs.yml; locked with hashes into docs.txt by scripts/lock-image.sh.
+zensical==0.1.3

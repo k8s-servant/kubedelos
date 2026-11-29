@@ -3,8 +3,9 @@
 # pyproject.toml) and requirements/build.txt (the build backend, from requirements/build.in). The Dockerfile installs
 # them with --require-hashes, so two builds of one commit install the same files and a changed hash fails the build.
 # One lock serves amd64 and arm64: it is resolved for the image's Python on musl Linux and lists the hashes of every
-# file each pinned release publishes. Needs uv. Run it after changing a dependency; tests/test_packaging.py fails when
-# the lock no longer satisfies pyproject.toml.
+# file each pinned release publishes. It also locks requirements/docs.txt (the docs site generator, from
+# requirements/docs.in), for the GitHub runners' glibc Linux. Needs uv. Run it after changing a dependency;
+# tests/test_packaging.py fails when the lock no longer satisfies pyproject.toml.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,3 +26,5 @@ lock() { # output, inputs...
 
 lock requirements/image.txt pyproject.toml
 lock requirements/build.txt requirements/build.in
+TARGET=(--python-version 3.14 --python-platform x86_64-unknown-linux-gnu)
+lock requirements/docs.txt requirements/docs.in
