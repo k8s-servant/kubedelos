@@ -1,7 +1,7 @@
 # kubedelos documentation
 
-Start with [Install](install.md), then read what fits how you run kubedelos. The [README](../README.md) gives the
-overview.
+Start with [Install](install.md), then read what fits how you run kubedelos. The
+[README](https://github.com/k8s-servant/kubedelos#readme) gives the overview.
 
 ## Getting started
 
@@ -47,6 +47,6 @@ On your machine, kubedelos uses your Docker logins; see [Install](install.md#pri
 
 ## Project
 
-- [Contributing](../CONTRIBUTING.md)
-- [Security policy](../SECURITY.md)
-- [Changelog](../CHANGELOG.md)
+- [Contributing](https://github.com/k8s-servant/kubedelos/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/k8s-servant/kubedelos/security/policy)
+- [Changelog](https://github.com/k8s-servant/kubedelos/blob/main/CHANGELOG.md)

@@ -29,6 +29,22 @@ jobs:
       - run: ruff check --output-format=github .
       - run: ruff format --check .
 
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install --require-hashes --no-deps -r requirements/docs.txt
+      - name: Build the docs site, failing on any warning such as a broken link
+        run: zensical build --strict --clean
+
   test:
     name: test (py${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -204,7 +220,7 @@ jobs:
     # The one check the branch ruleset requires, so jobs can be added or renamed freely.
     name: CI result
     if: always()
-    needs: [lint, test, package, chart, image, e2e-chart]
+    needs: [lint, docs, test, package, chart, image, e2e-chart]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

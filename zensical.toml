@@ -1,0 +1,86 @@
+# The documentation site, built from docs/ with Zensical (the successor of Material for MkDocs) and published to
+# GitHub Pages by .github/workflows/docs.yml. The same Markdown renders on GitHub, so links stay relative.
+[project]
+site_name = "kubedelos"
+site_description = "Kubernetes image vulnerability scanner with a local web UI"
+site_url = "https://k8s-servant.github.io/kubedelos/"
+repo_url = "https://github.com/k8s-servant/kubedelos"
+repo_name = "k8s-servant/kubedelos"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+exclude_docs = """
+superpowers/
+"""
+nav = [
+  { "Home" = "README.md" },
+  { "Getting started" = [
+    { "Install" = "install.md" },
+    { "Configuration" = "configuration.md" },
+  ] },
+  { "Using kubedelos" = [
+    { "The local web UI" = "ui.md" },
+    { "Risk score" = "risk-score.md" },
+    { "Attack-surface facts" = "attack-surface.md" },
+    { "Ask your agent" = "mcp.md" },
+  ] },
+  { "In a cluster" = [
+    { "Running kubedelos in a cluster" = "in-cluster.md" },
+    { "oauth2-proxy behind Envoy Gateway" = "exposure-oauth2-proxy-envoy-gateway.md" },
+    { "Azure Container Registry" = "registries/acr.md" },
+    { "Amazon ECR" = "registries/ecr.md" },
+    { "Google Artifact Registry" = "registries/gar.md" },
+    { "Pull secrets" = "registries/pull-secrets.md" },
+  ] },
+  { "How it works" = [
+    { "How a scan works" = "how-scans-work.md" },
+  ] },
+  { "Security" = [
+    { "Security model" = "security-model.md" },
+    { "Verifying a release" = "verifying-releases.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
