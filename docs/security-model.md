@@ -70,4 +70,4 @@ in-cluster guide covers the trust boundary, the guard and what it does not cover
 
 ## Reporting a vulnerability
 
-See the [security policy](../SECURITY.md).
+See the [security policy](https://github.com/k8s-servant/kubedelos/security/policy).

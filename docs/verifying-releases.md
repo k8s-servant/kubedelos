@@ -54,4 +54,4 @@ docker buildx imagetools inspect ghcr.io/k8s-servant/kubedelos:<release> --forma
 
 - [Security model](security-model.md)
 - [Running kubedelos in a cluster](in-cluster.md)
-- [Security policy](../SECURITY.md): reporting a vulnerability.
+- [Security policy](https://github.com/k8s-servant/kubedelos/security/policy): reporting a vulnerability.
