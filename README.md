@@ -83,6 +83,7 @@ The [documentation index](docs/README.md) lists every guide. The main ones:
 | [How a scan works](docs/how-scans-work.md) | What a scan reads, downloads and keeps, and tuning a slow scan |
 | [Risk score](docs/risk-score.md) and [attack-surface facts](docs/attack-surface.md) | Why the fix-first list is in that order |
 | [Ask your agent](docs/mcp.md) | `kubedelos mcp` for Claude Code, VS Code Copilot and others |
+| [Security model](docs/security-model.md) and [verifying a release](docs/verifying-releases.md) | What kubedelos touches, keeps and sends, and checking the signatures |
 
 ## Local web UI
 
@@ -115,7 +116,8 @@ image bundles the pinned Trivy. [Install](docs/install.md#in-a-cluster) also sho
 **Anyone who can reach `serve` can read the whole vulnerability inventory, and by default can also write**: start
 scans within the configured scope, retry or cancel them, and accept or revoke risks. Set `readOnly: true`, put it
 behind an authenticating proxy, or keep it cluster-internal. [Running kubedelos in a cluster](docs/in-cluster.md) has
-every value, the security model, how to expose the UI and how to verify the signed image and chart with cosign; [an
+every value, the security model and how to expose the UI, and [Verifying a release](docs/verifying-releases.md) checks
+the signed image and chart; [an
 example](docs/exposure-oauth2-proxy-envoy-gateway.md) puts it behind oauth2-proxy and Envoy Gateway.
 
 ## What gets scanned
@@ -205,7 +207,7 @@ and, if you opt in, the pull secrets of the pods it scans:
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test kubedelos, and [SECURITY.md](SECURITY.md) to report a
-vulnerability privately.
+vulnerability privately. The [security model](docs/security-model.md) says what kubedelos touches, keeps and sends.
 
 ## License
 
