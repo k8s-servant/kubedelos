@@ -5,7 +5,7 @@ sign-in and NetworkPolicy details are in [Running kubedelos in a cluster](in-clu
 
 ## The cluster: read-only
 
-kubedelos only `list`s namespaces, nodes, pods, Deployments, StatefulSets and CronJobs, plus, for the
+kubedelos only reads (`get` and `list`) namespaces, nodes, pods, Deployments, StatefulSets and CronJobs, plus, for the
 [attack-surface facts](attack-surface.md), Services, Ingresses, HTTPRoutes, NetworkPolicies, ServiceAccounts, Roles and
 bindings. No code path creates, changes or deletes a cluster object.
 
