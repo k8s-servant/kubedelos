@@ -20,7 +20,10 @@ def _nav_pages(entries: list) -> list[str]:
     pages: list[str] = []
     for entry in entries:
         for value in entry.values():
-            pages += _nav_pages(value) if isinstance(value, list) else [value]
+            if isinstance(value, list):
+                pages += _nav_pages(value)
+            elif "://" not in value:  # an external link in the nav is not a page
+                pages.append(value)
     return pages
 
 
