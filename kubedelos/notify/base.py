@@ -9,4 +9,5 @@ from typing import Protocol
 class Sender(Protocol):
     """Delivers one finished email message; raises on failure."""
 
-    def send(self, message: EmailMessage) -> None: ...
+    def send(self, message: EmailMessage) -> None:
+        """Send ``message``; raise when it could not be delivered."""

@@ -26,8 +26,12 @@ _TEMPLATES = Path(__file__).parent / "templates"
 _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 _NAMESPACES_IN_SUBJECT = 3
 
-_HTML = jinja2.Environment(loader=jinja2.FileSystemLoader(_TEMPLATES), autoescape=True)
-_TEXT = jinja2.Environment(loader=jinja2.FileSystemLoader(_TEMPLATES), autoescape=False, keep_trailing_newline=True)  # noqa: S701 - plain text
+# One environment: ``.html`` templates are escaped, ``.txt`` ones are plain text and stay as written.
+_TEMPLATES_ENV = jinja2.Environment(
+    loader=jinja2.FileSystemLoader(_TEMPLATES),
+    autoescape=jinja2.select_autoescape(enabled_extensions=("html",), default=False),
+    keep_trailing_newline=True,
+)
 
 
 @dataclass(frozen=True)
@@ -110,7 +114,7 @@ def _owner_context(report: OwnerReport, cluster: str, ui_url: str | None, owner_
 
 def owner_text(report: OwnerReport, *, cluster: str, ui_url: str | None, owner_annotation: str) -> str:
     """The plain-text body of the owner email, which the UI preview shows too."""
-    return _TEXT.get_template("owner.txt").render(_owner_context(report, cluster, ui_url, owner_annotation))
+    return _TEMPLATES_ENV.get_template("owner.txt").render(_owner_context(report, cluster, ui_url, owner_annotation))
 
 
 def owner_message(
@@ -129,8 +133,8 @@ def owner_message(
     message["Subject"] = subject(report, cluster)
     message["From"] = from_address
     message["To"] = report.recipient.address
-    message.set_content(_TEXT.get_template("owner.txt").render(context))
-    message.add_alternative(_HTML.get_template("owner.html").render(context), subtype="html")
+    message.set_content(_TEMPLATES_ENV.get_template("owner.txt").render(context))
+    message.add_alternative(_TEMPLATES_ENV.get_template("owner.html").render(context), subtype="html")
     day = today or (report.run.finished_at or datetime.now(UTC)).date()
     name = f"kubedelos-{_UNSAFE_NAME.sub('_', _one_line(cluster))}-{day.isoformat()}.csv"
     body = csv_line(list(COLUMNS)) + "".join(csv_line(row) for row in csv)
@@ -146,6 +150,6 @@ def admin_message(summary: AdminSummary, *, to: str, from_address: str) -> Email
     message["Subject"] = f"{prefix}kubedelos: owner report summary for {context['cluster']}"
     message["From"] = from_address
     message["To"] = to
-    message.set_content(_TEXT.get_template("admin.txt").render(context))
-    message.add_alternative(_HTML.get_template("admin.html").render(context), subtype="html")
+    message.set_content(_TEMPLATES_ENV.get_template("admin.txt").render(context))
+    message.add_alternative(_TEMPLATES_ENV.get_template("admin.html").render(context), subtype="html")
     return message

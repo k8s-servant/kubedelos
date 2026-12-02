@@ -15,8 +15,8 @@
 {% endfor %}</ul>
 {% endfor %}
 {% if hidden_images %}<p style="margin: 12px 0;">{{ hidden_images }} more images are not listed here; the attached CSV has them all.</p>{% endif %}
-{% if report.no_fix %}<p style="margin: 12px 0;">{{ report.no_fix }} Critical/High findings have no fix yet, in {{ report.no_fix_images }} images</p>{% endif %}
-{% if report.accepted %}<p style="margin: 12px 0;">{{ report.accepted }} accepted risks are not listed</p>{% endif %}
+{% if report.no_fix %}<p style="margin: 12px 0;">{{ report.no_fix }} Critical/High findings have no fix yet, in {{ report.no_fix_images }} {{ 'image' if report.no_fix_images == 1 else 'images' }}</p>{% endif %}
+{% if report.accepted %}<p style="margin: 12px 0;">{{ report.accepted }} {{ 'accepted risk is' if report.accepted == 1 else 'accepted risks are' }} not listed</p>{% endif %}
 <hr style="border: 0; border-top: 1px solid #d0d7de; margin: 24px 0 8px;">
 <p style="color: #656d76; font-size: 12px; margin: 0;">{{ cluster }}, run #{{ report.run.number }}, {{ when }}<br>
 {% if report.recipient.kind == 'owner' %}You get this because you are an owner of namespace{{ 's' if report.lines | length > 1 }} {{ namespaces }} via the annotation {{ annotation }}{% else %}You get this because you are the fallback recipient for namespaces with no owner{% endif %}<br>

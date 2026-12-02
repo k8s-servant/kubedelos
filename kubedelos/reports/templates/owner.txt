@@ -15,14 +15,13 @@ Fix these
 {{ image.ref }} (runs in {{ image.namespaces | join(', ') }}; {{ image.critical }} Critical, {{ image.high }} High)
 {% for fix in image.fixes -%}
   - {{ fix.pkg_name or 'unknown package' }} {{ fix.installed_version }} -> {{ fix.fixed_version }}: {{ fix.vuln_ids | join(', ') }}{% if fix.new %} [new]{% endif %}
-
 {% endfor -%}
 {% endfor -%}
 {% if hidden_images %}
 {{ hidden_images }} more images are not listed here; the attached CSV has them all.
 {% endif %}
-{% if report.no_fix %}{{ report.no_fix }} Critical/High findings have no fix yet, in {{ report.no_fix_images }} images
-{% endif %}{% if report.accepted %}{{ report.accepted }} accepted risks are not listed
+{% if report.no_fix %}{{ report.no_fix }} Critical/High findings have no fix yet, in {{ report.no_fix_images }} {{ 'image' if report.no_fix_images == 1 else 'images' }}
+{% endif %}{% if report.accepted %}{{ report.accepted }} {{ 'accepted risk is' if report.accepted == 1 else 'accepted risks are' }} not listed
 {% endif %}
 --
 {{ cluster }}, run #{{ report.run.number }}, {{ when }}

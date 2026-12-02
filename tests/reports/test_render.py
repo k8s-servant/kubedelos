@@ -117,3 +117,25 @@ def test_admin_message_dry_run_prefix_and_no_finding_details():
     plain = admin_message(_summary(), to="admin@example.com", from_address="kubedelos@example.com")
     assert plain["Subject"] == "kubedelos: owner report summary for my-cluster"
     assert "Dry run" not in _part(plain, "text/plain")
+
+
+def test_singular_counts_read_as_singular():
+    report = _report(accepted=1, no_fix=1)
+    text = owner_text(
+        OwnerReport(A, RUN, report.lines, report.images, 1, 7, 1, 1, 1, 1, True),
+        cluster="my-cluster", ui_url=None, owner_annotation="a/o",
+    )  # fmt: skip
+    assert "1 Critical/High findings have no fix yet, in 1 image\n" in text
+    assert "1 accepted risk is not listed" in text
+    html = _part(_message(OwnerReport(A, RUN, report.lines, report.images, 1, 7, 1, 1, 1, 1, True)), "text/html")
+    assert "in 1 image<" in html and "1 accepted risk is not listed" in html
+
+
+def test_fix_lines_follow_each_other_and_text_is_not_escaped():
+    two = FixLine("zlib<1>", "1.2", "1.3", "HIGH", ("CVE-3",), False)
+    image = _report().images[0]
+    image = ImageFixes(image.ref, image.namespaces, image.score, image.critical, image.high, (*image.fixes, two))
+    report = _report()
+    report = OwnerReport(A, RUN, report.lines, (image,), 1, 7, 1, 0, 0, 0, True)
+    text = owner_text(report, cluster="my-cluster", ui_url=None, owner_annotation="a/o")
+    assert "CVE-1, CVE-2 [new]\n- zlib<1> 1.2 -> 1.3: CVE-3\n" in text
