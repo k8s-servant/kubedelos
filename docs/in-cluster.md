@@ -82,6 +82,16 @@ The chart rejects keys it does not know (`values.schema.json`).
 | `scan.timeoutSeconds` | `600` | Time limit for one image. |
 | `attackSurface.enabled` | `true` | Record the [attack-surface facts](attack-surface.md) with each scan, for the risk score. Also grants the ClusterRole the `list` calls they need (no Secrets). `false` drops those rules. |
 | `threatFeeds.enabled` | `false` | Download CISA KEV and EPSS at most once a day for the [risk score](risk-score.md). Needs egress on 443; see [Threat feeds](#threat-feeds). |
+| `reports.mode` | `"off"` | `off`, `dry-run` or `send`: [owner reports by email](owner-reports.md). Quote `"off"`, since a bare off is a YAML boolean. The first round after turning them on is a dry run. |
+| `reports.schedule` | `0 7 * * 1` | Five-field cron, in `sweep.timezone`. |
+| `reports.allowedDomains` | `[]` | Recipient domains; empty allows any address. |
+| `reports.uiUrl` | `""` | The address owners open, for links in an email. |
+| `reports.fallbackRecipient` | `""` | Gets the findings of namespaces with no usable owner. |
+| `reports.adminRecipient` | `""` | Gets a summary of each round. |
+| `reports.skipEmpty` | `true` | No email when nothing is fixable. |
+| `reports.maxPerRound` | `200` | At most this many emails per round. |
+| `reports.smtp.host`, `port`, `security`, `username`, `fromAddress` | `""`, `587`, `starttls`, `""`, `""` | The mail server. `security` is `starttls`, `tls` or `none` (`none` only without a username). `host` and `fromAddress` are required with `send`. |
+| `reports.smtp.existingSecret`, `passwordKey` | `""`, `password` | A Secret in the release namespace that holds the SMTP password. Required with a username. There is no plain value. |
 | `readOnly` | `false` | `true` makes the UI view-only: every write gets a 403 and the pages hide their forms. Sweeps still run. |
 | `auth.trustProxyHeaders` | `false` | Read the user's name from `auth.identityHeader`. Only behind a sign-in proxy; see [the security model](#security-model). |
 | `auth.identityHeader` | `X-Auth-Request-Email` | The header that carries the name. |
@@ -161,6 +171,20 @@ or set `threatFeeds.enabled: true` in your values file.
 The feeds are fetched before the next scan. Without egress each try times out (10 s to connect), logs
 `threat feed <name> not updated: ...; next attempt in 1 h` and lets the scan go on; it backs off, doubling up to 24 h,
 before trying that feed again. The Settings page shows when each feed was last fetched.
+
+## Owner reports
+
+`kubedelos serve` can email each namespace's owners a weekly list of the Critical and High findings they can fix. It is
+off by default. [Owner reports by email](owner-reports.md) explains who is an owner, the forced first dry run, the
+limits and the preview. The chart only needs the `reports:` values above and a Secret for the SMTP password:
+
+```bash
+kubectl create secret generic kubedelos-smtp -n kubedelos --from-literal=password='...'
+```
+
+If `networkPolicy.egress` restricts egress, allow the SMTP host and port (587 for `starttls`, usually 465 for `tls`). A
+NetworkPolicy matches IP blocks, not names, so use an `ipBlock` rule for the server or a CNI policy that matches FQDNs.
+With the default empty `egress`, nothing is needed.
 
 ## Storage
 

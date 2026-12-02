@@ -89,6 +89,10 @@ follows the system light or dark theme.
   print report, or pick a run and the findings filters (severity, namespace, fix, package class, accepted; Critical and
   High ticked) and download the CSV. The forms send what `/report` and `/findings.csv` take, so a CSV from here holds
   the same rows as the Findings page with those filters.
+- **Owner emails (`/reports/owners`)**: Reports, then Owner emails. A preview of the weekly [owner
+  report](owner-reports.md) emails a round would send for a run: the recipient, namespaces and fixable count of each,
+  and why one would be skipped. Each email opens as text and downloads as an `.eml` file. Read-only; under `serve` it
+  also shows the mode and the recent rounds.
 - **Report (`/report`)**: a print sheet of the dashboard's run (or `?run_id=`): cluster, run, scope, the counts per
   severity, the fix-first list (50 fixes, with how many accepted findings it leaves out) and the failed images. Print
   it, or save it as PDF, from the browser; the sidebar is left off the print. Linked from the Reports page, the

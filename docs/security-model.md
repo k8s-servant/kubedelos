@@ -31,6 +31,11 @@ Registry tokens are never written to the database and never logged, not even in 
 - **The CISA KEV and EPSS feeds** for the [risk score](risk-score.md#the-threat-feeds): plain GETs that carry nothing
   about your cluster. They are off by default in the Helm chart.
 
+- **Owner report emails**, when you turn them on in `kubedelos serve`: image names, package versions and CVE ids of
+  a recipient's own namespaces, sent through the SMTP server you name. They are off by default, and
+  [allowed domains](owner-reports.md#allowed-domains) keep them inside your organisation. The SMTP password comes only
+  from a Secret and is never written to the database or the logs ([details](owner-reports.md#the-security-model)).
+
 Nothing else: no telemetry, and no LLM calls. `kubedelos mcp` answers your own agent over stdio and makes no network
 calls.
 

@@ -48,7 +48,7 @@ These only matter to the in-cluster mode.
 | Variable | Default |
 | -------- | ------- |
 | `KUBEDELOS_CLUSTER_NAME` | required: the name runs are stored under |
-| `KUBEDELOS_SWEEP_SCHEDULE` | `0 3 * * *` (5-field cron) |
+| `KUBEDELOS_SWEEP_SCHEDULE` | `0 3 * * *` (5-field cron; a numeric weekday is read as cron reads it, 0 and 7 are Sunday) |
 | `KUBEDELOS_SWEEP_TIMEZONE` | `UTC` (an IANA name such as `Europe/Vilnius`) |
 | `KUBEDELOS_SWEEP_ENABLED` | `true`; `false` turns the schedule off |
 | `KUBEDELOS_READ_ONLY` | `false`; `true` refuses every write |
@@ -59,6 +59,32 @@ These only matter to the in-cluster mode.
 Two more settings serve the container image: `KUBEDELOS_TRIVY_DIR` names a directory holding `<version>/trivy`, used
 before the cache and never downloaded over (the image sets it to its bundled Trivy), and `KUBEDELOS_SECURE_COOKIES`
 (default `false`; the chart sets `true`) marks the CSRF cookie `Secure`, for a UI reached over HTTPS.
+
+## Owner reports
+
+Weekly emails to each namespace's owners; read [Owner reports by email](owner-reports.md) first. They only matter to
+`kubedelos serve`, except that `kubedelos ui` previews them.
+
+| Variable | Default |
+| -------- | ------- |
+| `KUBEDELOS_REPORTS_MODE` | `off`; `dry-run` builds and records each report and sends nothing; `send` mails them (the first round is a dry run) |
+| `KUBEDELOS_REPORTS_SCHEDULE` | `0 7 * * 1` (5-field cron, in `KUBEDELOS_SWEEP_TIMEZONE`; weekday numbers read as cron reads them, 0 and 7 are Sunday) |
+| `KUBEDELOS_REPORTS_ALLOWED_DOMAINS` | none, any address (JSON list such as `["example.com"]`; subdomains are allowed) |
+| `KUBEDELOS_UI_URL` | none: the UI's `http://` or `https://` address, for links in an email |
+| `KUBEDELOS_FALLBACK_RECIPIENT` | none: gets the findings of namespaces with no usable owner |
+| `KUBEDELOS_ADMIN_RECIPIENT` | none: gets a summary of each round |
+| `KUBEDELOS_REPORTS_SKIP_EMPTY` | `true`: no email when nothing is fixable |
+| `KUBEDELOS_REPORTS_MAX_PER_ROUND` | `200` emails per round (1 to 10000), the admin summary not counted |
+| `KUBEDELOS_SMTP_HOST` | none; required with `send` |
+| `KUBEDELOS_SMTP_PORT` | `587` |
+| `KUBEDELOS_SMTP_SECURITY` | `starttls`, `tls` or `none` (`none` only without a username) |
+| `KUBEDELOS_SMTP_USERNAME` | none |
+| `KUBEDELOS_SMTP_PASSWORD` | none; the Settings page shows `set (hidden)` |
+| `KUBEDELOS_SMTP_FROM_ADDRESS` | none; required with `send` |
+| `KUBEDELOS_SMTP_TIMEOUT_S` | `30` seconds (1 to 300) |
+
+The owner annotation is `KUBEDELOS_OWNER_ANNOTATION` (see General). In a cluster the chart sets the password from an
+existing Secret, never from a value.
 
 ## Registry credentials (set by the chart)
 
