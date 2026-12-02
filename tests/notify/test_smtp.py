@@ -21,10 +21,17 @@ PASSWORD = "s3cret-pass"
 
 class Recorder:
     def __init__(self) -> None:
+        self.refuse: set[str] = set()
         self.envelopes: list = []
         self.sessions: set[int] = set()
         self.auth_calls = 0
         self.expected = PASSWORD
+
+    async def handle_RCPT(self, server, session, envelope, address, rcpt_options):
+        if address in self.refuse:
+            return "550 no such user"
+        envelope.rcpt_tos.append(address)
+        return "250 OK"
 
     async def handle_DATA(self, server, session, envelope):
         self.envelopes.append(envelope)
@@ -212,3 +219,30 @@ def test_from_settings_maps_fields():
     )
     sender = from_settings(settings)
     assert (sender.host, sender.port, sender.security, sender.timeout_s) == ("mail.example.com", 2525, "tls", 7)
+
+
+def _mail_to(address: str) -> EmailMessage:
+    msg = _mail()
+    del msg["To"]
+    msg["To"] = address
+    return msg
+
+
+def test_refused_recipients_keep_the_connection(start, recorder, monkeypatch):
+    connects = []
+    original = SmtpSender._connect
+
+    def counting(self):
+        connects.append(1)
+        return original(self)
+
+    monkeypatch.setattr(SmtpSender, "_connect", counting)
+    recorder.refuse = {"bad1@example.com", "bad2@example.com"}
+    port = start()
+    with _sender(port, "none") as sender:
+        for address in ("bad1@example.com", "bad2@example.com"):
+            with pytest.raises(smtplib.SMTPRecipientsRefused):
+                sender.send(_mail_to(address))
+        sender.send(_mail_to("good@example.com"))
+    assert len(connects) == 1
+    assert len(recorder.envelopes) == 1

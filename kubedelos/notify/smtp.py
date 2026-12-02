@@ -93,7 +93,9 @@ class SmtpSender:
             self._conn = self._connect()
         try:
             self._conn.send_message(message)
-        except (smtplib.SMTPServerDisconnected, OSError):
+        except OSError as exc:
+            if isinstance(exc, smtplib.SMTPException) and not isinstance(exc, smtplib.SMTPServerDisconnected):
+                raise  # the server answered about this message; the connection is fine
             conn, self._conn = self._conn, None
             with contextlib.suppress(OSError):
                 conn.close()
