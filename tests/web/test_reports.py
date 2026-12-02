@@ -5,7 +5,6 @@ import re
 from kubedelos.config import Settings
 from kubedelos.models import Finding, ImageRef, ImageResult, InventoryItem, Severity, Workload
 from kubedelos.store import accepted
-from kubedelos.web.routes.reports import safe_cell
 
 CLUSTER = Settings().scope
 
@@ -51,12 +50,6 @@ def _seed(seed):
 
 def _csv(response):
     return list(csv.reader(io.StringIO(response.text)))
-
-
-def test_safe_cell_defuses_spreadsheet_formulas():
-    for text in ("=1+1", "+1", "-1", "@A1", "\t=1", "\r=1"):
-        assert safe_cell(text) == "'" + text
-    assert safe_cell("CVE-1") == "CVE-1" and safe_cell(None) == "" and safe_cell(3) == "3"
 
 
 def test_csv_has_every_row_of_the_view_and_is_formula_safe(client, seed):
