@@ -41,6 +41,7 @@ from kubedelos.web.routes import (
     findings,
     health,
     namespaces,
+    owner_reports,
     reports,
     scans,
     times,
@@ -149,6 +150,7 @@ def _build(
     app.include_router(findings.router)
     app.include_router(namespaces.router)
     app.include_router(diff.router)
+    app.include_router(owner_reports.router)
     app.include_router(reports.router)
     app.include_router(accepted.router)
     app.include_router(failed.router)

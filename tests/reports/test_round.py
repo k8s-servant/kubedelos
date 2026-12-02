@@ -13,7 +13,7 @@ from aiosmtpd.controller import Controller
 
 from kubedelos.config import Settings
 from kubedelos.notify.smtp import SmtpSender, from_settings
-from kubedelos.reports.round import _masked, preview, run_round
+from kubedelos.reports.round import _masked, preview, preview_plan, run_round
 from kubedelos.store import reportlog
 from kubedelos.store.queries import newest_sweep_run
 from tests.reports.conftest import SeedImage, seed_run
@@ -303,6 +303,15 @@ def test_preview_matches_what_a_round_sends(conn, repo, tmp_path):
     _run(conn, settings, opener)
     owners = [m["To"] for m in opener.sender.sent if m["To"] != "ops@example.com"]
     assert owners == [r.address for r, _, reason in shown if reason is None]
+
+
+def test_preview_plan_also_returns_who_cannot_be_mailed(conn, repo, tmp_path):
+    _seed(repo, [SeedImage("registry.example.com/d:1", {"ns-d": None, "ns-e": "nope"}, FIXABLE)])
+    _finished_round(conn)
+    run = newest_sweep_run(conn, "my-cluster")
+    recipients, planned = preview_plan(conn, _settings(tmp_path), run, today=date(2026, 12, 7))
+    assert "ns-d" in recipients.unowned and [ns for ns, _ in recipients.unusable] == ["ns-e"]
+    assert planned == preview(conn, _settings(tmp_path), run, today=date(2026, 12, 7))
 
 
 class _Inbox:

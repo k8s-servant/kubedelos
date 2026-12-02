@@ -101,6 +101,13 @@ def preview(conn: sqlite3.Connection, settings: Settings, run: Run, *, today: da
     return _planned(conn, settings, run, today=today)[1]
 
 
+def preview_plan(
+    conn: sqlite3.Connection, settings: Settings, run: Run, *, today: date
+) -> tuple[RecipientPlan, list[Planned]]:
+    """``preview`` with the recipient plan too: the namespaces and values that cannot be mailed, for the UI."""
+    return _planned(conn, settings, run, today=today)
+
+
 class _Round:
     """The sending half of a round: the lazily opened sender, the stop after a connection failure, and the records."""
 
