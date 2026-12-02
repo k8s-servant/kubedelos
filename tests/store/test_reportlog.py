@@ -43,7 +43,7 @@ def test_round_mode_new_unfinished_finished(conn):
 
 def test_any_finished_round(conn):
     assert reportlog.any_finished_round(conn) is False
-    reportlog.start_round(conn, FIRE, "send", None, NOW)
+    reportlog.start_round(conn, FIRE, "send", 1, NOW)
     assert reportlog.any_finished_round(conn) is False
     reportlog.finish_round(conn, FIRE, NOW)
     assert reportlog.any_finished_round(conn) is True
@@ -95,3 +95,41 @@ def test_recent_rounds_counts(conn):
     assert rounds[0] == reportlog.RoundSummary(FIRE, "send", None, sent=2, dry_run=0, skipped=1, failed=1)
     assert rounds[1].finished_at == NOW.isoformat() and rounds[1].dry_run == 1
     assert len(reportlog.recent_rounds(conn, limit=1)) == 1
+
+
+def test_recorded_by_kind_group(conn):
+    reportlog.start_round(conn, FIRE, "send", None, NOW)
+    reportlog.record(conn, FIRE, "ops@example.com", "owner", None, "sent", now=NOW)
+    reportlog.record(conn, FIRE, "b@example.com", "fallback", None, "sent", now=NOW)
+    reportlog.record(conn, FIRE, "c@example.com", "admin", None, "sent", now=NOW)
+    assert reportlog.recorded(conn, FIRE, ("owner", "fallback")) == {"ops@example.com", "b@example.com"}
+    assert reportlog.recorded(conn, FIRE, ("admin",)) == {"c@example.com"}
+
+
+def test_round_run(conn):
+    _run(conn, 7)
+    assert reportlog.round_run(conn, FIRE) is None
+    reportlog.start_round(conn, FIRE, "send", 7, NOW)
+    assert reportlog.round_run(conn, FIRE) == 7
+    reportlog.start_round(conn, "2026-12-08T08:00:00+00:00", "send", None, NOW)
+    assert reportlog.round_run(conn, "2026-12-08T08:00:00+00:00") is None
+
+
+def test_round_sends_lists_every_row_in_order(conn):
+    reportlog.start_round(conn, FIRE, "send", None, NOW)
+    reportlog.record(conn, FIRE, "a@example.com", "owner", None, "sent", now=NOW)
+    reportlog.record(conn, FIRE, "b@example.com", "fallback", None, "failed", error_class="OSError", now=NOW)
+    reportlog.record(conn, FIRE, "c@example.com", "owner", None, "skipped", reason="limit", now=NOW)
+    reportlog.start_round(conn, "other", "send", None, NOW)
+    reportlog.record(conn, "other", "d@example.com", "owner", None, "sent", now=NOW)
+    assert reportlog.round_sends(conn, FIRE) == [
+        reportlog.SendRow("a@example.com", "owner", "sent", None, None),
+        reportlog.SendRow("b@example.com", "fallback", "failed", None, "OSError"),
+        reportlog.SendRow("c@example.com", "owner", "skipped", "limit", None),
+    ]
+
+
+def test_a_finished_round_without_a_run_does_not_count(conn):
+    reportlog.start_round(conn, FIRE, "dry-run", None, NOW)
+    reportlog.finish_round(conn, FIRE, NOW)
+    assert reportlog.any_finished_round(conn) is False

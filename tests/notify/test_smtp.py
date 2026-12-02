@@ -143,6 +143,12 @@ def test_starttls_missing_refuses_before_login(start, recorder):
     assert recorder.auth_calls == 0
 
 
+def test_entering_connects_so_an_unreachable_server_fails_at_open():
+    sender = _sender(_free_port(), "none")
+    with pytest.raises(ConnectionRefusedError), sender:
+        pass
+
+
 def test_one_connection_for_many_sends(start, recorder):
     port = start()
     with _sender(port, "none") as sender:

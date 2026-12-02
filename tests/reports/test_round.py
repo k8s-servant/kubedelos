@@ -12,7 +12,7 @@ import pytest
 from aiosmtpd.controller import Controller
 
 from kubedelos.config import Settings
-from kubedelos.notify.smtp import from_settings
+from kubedelos.notify.smtp import SmtpSender, from_settings
 from kubedelos.reports.round import preview, run_round
 from kubedelos.store import reportlog
 from kubedelos.store.queries import newest_sweep_run
@@ -85,9 +85,10 @@ def _seed(repo, extra=()):
     )
 
 
-def _finished_round(conn, fire=FIRE - timedelta(days=7)):
+def _finished_round(conn, fire=FIRE - timedelta(days=7), run_id=1):
+    """An earlier round that finished on a run (round rows name runs without a foreign key)."""
     key = reportlog.fire_key(fire)
-    reportlog.start_round(conn, key, "dry-run", None, NOW)
+    reportlog.start_round(conn, key, "dry-run", run_id, NOW)
     reportlog.finish_round(conn, key, NOW)
 
 
@@ -178,6 +179,7 @@ def test_failed_recipient_recorded_by_class_and_round_goes_on(conn, repo, tmp_pa
     assert statuses == {"a@example.com": "failed", "b@example.com": "sent", "ops@example.com": "sent"}
     assert rows["a@example.com"]["error_class"] == "SMTPRecipientsRefused"
     assert "SMTPRecipientsRefused" in caplog.text and "s3cret-pass" not in caplog.text
+    assert "a***@example.com" in caplog.text and "a@example.com" not in caplog.text
 
 
 def test_open_failure_marks_each_failed(conn, repo, tmp_path):
@@ -241,8 +243,10 @@ def test_configured_dry_run_sends_nothing_and_logs_each(conn, repo, tmp_path, ca
     with caplog.at_level(logging.INFO, logger="kubedelos.reports"):
         result = _run(conn, settings, opener, now=local_now)
     assert result.mode == "dry-run" and opener.opened == 0
-    assert "owner reports (dry run): owner report to a@example.com, 1 fixable" in caplog.text
-    assert "owner reports (dry run): owner report to b@example.com, 1 fixable" in caplog.text
+    assert "owner reports (dry run): owner report to a***@example.com, 1 fixable" in caplog.text
+    assert "owner reports (dry run): owner report to b***@example.com, 1 fixable" in caplog.text
+    assert "owner reports (dry run): admin summary to o***@example.com" in caplog.text
+    assert not any(full in caplog.text for full in ("a@example.com", "b@example.com", "ops@example.com"))
     rows = _rows(conn)
     assert {a: r["status"] for a, r in rows.items()} == {
         "a@example.com": "dry-run",
@@ -252,14 +256,23 @@ def test_configured_dry_run_sends_nothing_and_logs_each(conn, repo, tmp_path, ca
     assert all(r["at"].endswith("+00:00") for r in rows.values())
 
 
-def test_no_sweep_run_finishes_the_round(conn, repo, tmp_path, caplog):
+def test_no_sweep_run_records_nothing(conn, repo, tmp_path, caplog):
     seed_run(repo, trigger="manual", images=[SeedImage("registry.example.com/a:1", {"ns-a": "a@example.com"}, FIXABLE)])
     opener = Opener()
     with caplog.at_level(logging.INFO, logger="kubedelos.reports"):
         result = _run(conn, _settings(tmp_path), opener)
     assert result.run_id is None and result.outcomes == ()
-    assert reportlog.round_mode(conn, reportlog.fire_key(FIRE)) == ("dry-run", True)
+    assert reportlog.round_mode(conn, reportlog.fire_key(FIRE)) is None
     assert "owner reports: no completed sweep yet" in caplog.text and opener.opened == 0
+
+
+def test_a_round_without_a_run_does_not_open_the_dry_run_gate(conn, repo, tmp_path):
+    opener = Opener()
+    _run(conn, _settings(tmp_path), opener, fire=FIRE - timedelta(days=7))
+    _seed(repo)
+    result = _run(conn, _settings(tmp_path), opener)
+    assert result.mode == "dry-run"
+    assert [m["To"] for m in opener.sender.sent] == ["ops@example.com"]
 
 
 def test_outside_domain_owner_never_gets_mail(conn, repo, tmp_path):
@@ -325,3 +338,73 @@ def test_round_over_real_smtp(conn, repo, tmp_path, smtp_server):
     assert "CVE-2026-0001" in attachment.get_content()
     again = run_round(conn, settings, fire=FIRE, open_sender=lambda: from_settings(settings), now=lambda: NOW)
     assert again is None and len(inbox.messages) == 3
+
+
+def _crashed_after_a(conn, run_id):
+    """A send round started on ``run_id`` that recorded a@ as an owner and then stopped."""
+    key = reportlog.fire_key(FIRE)
+    reportlog.start_round(conn, key, "send", run_id, NOW)
+    reportlog.record(conn, key, "a@example.com", "owner", run_id, "sent", now=NOW)
+
+
+def test_resumed_round_uses_its_own_run(conn, repo, tmp_path):
+    run_id = _seed(repo)
+    _finished_round(conn)
+    _crashed_after_a(conn, run_id)
+    two_fixes = [*FIXABLE, ("CVE-2026-0003", "HIGH", "curl", "8.0", "8.1")]
+    seed_run(repo, images=[SeedImage("registry.example.com/b:2", {"ns-b": "b@example.com"}, two_fixes)])
+    opener = Opener()
+    result = _run(conn, _settings(tmp_path), opener)
+    assert result.run_id == run_id
+    owner = next(o for o in result.outcomes if o.recipient == "b@example.com")
+    assert owner.fixable == 1 and _rows(conn)["b@example.com"]["run_id"] == run_id
+
+
+def test_admin_who_is_also_an_owner_still_gets_the_summary_on_resume(conn, repo, tmp_path):
+    run_id = _seed(repo)
+    _finished_round(conn)
+    _crashed_after_a(conn, run_id)
+    opener = Opener()
+    _run(conn, _settings(tmp_path, admin_recipient="a@example.com"), opener)
+    sent = [(m["To"], m["Subject"]) for m in opener.sender.sent]
+    assert sent == [
+        ("b@example.com", "kubedelos: 1 fixable Critical/High in my-cluster (ns-b)"),
+        ("a@example.com", "kubedelos: owner report summary for my-cluster"),
+    ]
+
+
+def test_resumed_round_summary_lists_every_recipient(conn, repo, tmp_path):
+    run_id = _seed(repo)
+    _finished_round(conn)
+    _crashed_after_a(conn, run_id)
+    opener = Opener()
+    result = _run(conn, _settings(tmp_path), opener)
+    summary = opener.sender.sent[-1].get_body(("plain",)).get_content()
+    assert "a@example.com (owner): sent, 1 fixable" in summary
+    assert "b@example.com (owner): sent, 1 fixable" in summary
+    assert [o.recipient for o in result.outcomes] == ["b@example.com", "ops@example.com"]
+
+
+def test_unreachable_server_stops_the_round(conn, repo, tmp_path, monkeypatch):
+    connects = []
+    real_connect = SmtpSender._connect
+    monkeypatch.setattr(SmtpSender, "_connect", lambda self: connects.append(1) or real_connect(self))
+    _seed(repo)
+    _finished_round(conn)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = _settings(tmp_path, smtp_host="127.0.0.1", smtp_port=port, smtp_security="none")
+    opens = []
+
+    def open_sender():
+        opens.append(1)
+        return from_settings(settings)
+
+    run_round(conn, settings, fire=FIRE, open_sender=open_sender, now=lambda: NOW)
+    assert {a: (r["status"], r["error_class"]) for a, r in _rows(conn).items()} == {
+        "a@example.com": ("failed", "ConnectionRefusedError"),
+        "b@example.com": ("failed", "ConnectionRefusedError"),
+        "ops@example.com": ("failed", "ConnectionRefusedError"),
+    }
+    assert len(opens) == 1 and len(connects) == 1

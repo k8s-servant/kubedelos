@@ -8,6 +8,7 @@ failure is stored, never its message.
 """
 
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -26,6 +27,15 @@ class RoundSummary:
     dry_run: int
     skipped: int
     failed: int
+
+
+@dataclass(frozen=True)
+class SendRow:
+    recipient: str
+    kind: Kind
+    status: Status
+    reason: str | None
+    error_class: str | None
 
 
 def fire_key(fire: datetime) -> str:
@@ -55,12 +65,31 @@ def finish_round(conn: sqlite3.Connection, fire_time: str, now: datetime) -> Non
 
 
 def any_finished_round(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM report_round WHERE finished_at IS NOT NULL LIMIT 1").fetchone() is not None
+    """Whether a round on a run has finished; a round without a run showed nobody the dry run, so it does not count."""
+    row = conn.execute("SELECT 1 FROM report_round WHERE finished_at IS NOT NULL AND run_id IS NOT NULL LIMIT 1")
+    return row.fetchone() is not None
 
 
-def recorded(conn: sqlite3.Connection, fire_time: str) -> set[str]:
-    """Addresses with a row in the round, whatever its status or kind."""
-    return {r[0] for r in conn.execute("SELECT recipient FROM report_send WHERE fire_time = ?", (fire_time,))}
+def round_run(conn: sqlite3.Connection, fire_time: str) -> int | None:
+    """The run a round was started on, so a resumed round reads the same run; None for a new round or no run."""
+    row = conn.execute("SELECT run_id FROM report_round WHERE fire_time = ?", (fire_time,)).fetchone()
+    return None if row is None else row[0]
+
+
+def recorded(conn: sqlite3.Connection, fire_time: str, kinds: Collection[Kind] | None = None) -> set[str]:
+    """Addresses with a row in the round, whatever its status; only rows of ``kinds`` when given, since the admin
+    address can also be an owner and each email is done on its own."""
+    rows = conn.execute("SELECT recipient, kind FROM report_send WHERE fire_time = ?", (fire_time,))
+    return {r[0] for r in rows if kinds is None or r[1] in kinds}
+
+
+def round_sends(conn: sqlite3.Connection, fire_time: str) -> list[SendRow]:
+    """Every row of the round in the order it was recorded, for the admin summary of a resumed round."""
+    rows = conn.execute(
+        "SELECT recipient, kind, status, reason, error_class FROM report_send WHERE fire_time = ? ORDER BY id",
+        (fire_time,),
+    )
+    return [SendRow(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 
 
 def record(

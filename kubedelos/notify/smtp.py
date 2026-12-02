@@ -1,7 +1,9 @@
 """SMTP sender built on smtplib with verified TLS.
 
-One connection is opened lazily and reused for a whole report round. Certificates are always verified (no skip-verify
-option). The password is read from its SecretStr only at the login call and never reaches an exception or a repr.
+One connection is opened on entering the sender and reused for a whole report round, so an unreachable server or a
+refused login fails at open and the round stops; after a dropped connection the next send reconnects. Certificates are
+always verified (no skip-verify option). The password is read from its SecretStr only at the login call and never
+reaches an exception or a repr.
 """
 
 from __future__ import annotations
@@ -49,6 +51,8 @@ class SmtpSender:
         return f"SmtpSender(host={self.host!r}, port={self.port!r}, security={self.security!r})"
 
     def __enter__(self) -> Self:
+        if self._conn is None:
+            self._conn = self._connect()
         return self
 
     def __exit__(

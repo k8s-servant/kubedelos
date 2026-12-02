@@ -1,14 +1,18 @@
 """One scheduled owner report round: pick the run, plan the emails, then send, dry-run or skip each one, and record it.
 
 A round is keyed by its fire time, and every recipient gets a ``report_send`` row before the round moves on, so a
-restart or a misfire resumes the round instead of mailing anyone twice. The first round after reports are turned on is
-always a dry run: owners get nothing and the admin summary (when set) is sent marked as a dry run. ``preview`` shows the
-UI the same plan, order, skips and limit as a round would use, from the same code, and writes nothing.
+restart or a misfire resumes the round instead of mailing anyone twice. A resumed round reads the run it was started on
+and treats an email as done when the round has a row of that kind for the address (owner and fallback emails apart from
+the admin summary, since one address can be both). The first round on a run after reports are turned on is always a dry
+run: owners get nothing and the admin summary (when set) is sent marked as a dry run. A fire with no sweep run yet
+records nothing, so it cannot stand in for that dry run. ``preview`` shows the UI the same plan, order, skips and limit
+as a round would use, from the same code, and writes nothing.
 
-The sender is opened only when something is sent, once per round. A failure that is about the connection or the login
-(``CONNECTION_ERRORS``, or failing to open the sender) stops sending for the rest of the round, since retrying a login
-per recipient could lock the account; any other failure is that recipient's and the round goes on. Only an exception's
-class name is stored or logged, never its message, which can echo addresses or credentials.
+The sender is opened (and connects) only when something is sent, once per round. A failure that is about the
+connection or the login (``CONNECTION_ERRORS``, or failing to open the sender) stops sending for the rest of the round,
+since retrying a login per recipient could lock the account; any other failure is that recipient's and the round goes
+on. Only an exception's class name is stored or logged, never its message, which can echo addresses or credentials.
+Logs name a recipient only in a masked form (``a***@example.com``); the full address is kept in ``report_send`` alone.
 """
 
 import contextlib
@@ -30,7 +34,7 @@ from kubedelos.reports.build import OwnerReport, admin_namespaces, csv_rows, own
 from kubedelos.reports.recipients import Recipient, RecipientPlan, namespace_owners, plan
 from kubedelos.reports.render import AdminSummary, Outcome, admin_message, owner_message
 from kubedelos.store import reportlog
-from kubedelos.store.queries import Run, newest_sweep_run
+from kubedelos.store.queries import Run, RunNotShown, get_run, newest_sweep_run
 from kubedelos.store.reportlog import Mode
 
 log = logging.getLogger("kubedelos.reports")
@@ -40,8 +44,16 @@ LIMIT = "limit"
 CONNECTION_ERRORS = (smtplib.SMTPAuthenticationError, SmtpSecurityError, ssl.SSLError, smtplib.SMTPNotSupportedError)
 
 
+def _masked(address: str) -> str:
+    """The address for a log line: the local part's first character and the domain."""
+    local, _, domain = address.rpartition("@")
+    return f"{local[:1]}***@{domain}"
+
+
 @dataclass(frozen=True)
 class RoundResult:
+    """``outcomes`` are what this call did; a resumed round's earlier rows are in ``report_send`` (and the summary)."""
+
     fire_time: str
     mode: Mode
     run_id: int | None
@@ -143,7 +155,7 @@ class _Round:
                 self.stopped = type(exc).__name__
                 log.warning("owner reports: sending stopped for this round: %s", self.stopped)
             except Exception as exc:  # one recipient's failure, the round goes on
-                log.warning("owner reports: %s report to %s failed: %s", kind, address, type(exc).__name__)
+                log.warning("owner reports: %s report to %s failed: %s", kind, _masked(address), type(exc).__name__)
                 self.record(address, kind, "failed", error=type(exc).__name__, fixable=fixable)
                 return
             else:
@@ -169,19 +181,20 @@ def run_round(
         return None
     if existing is not None:
         mode: Mode = existing[0]
-    elif settings.reports_mode == "dry-run" or not reportlog.any_finished_round(conn):
-        mode = "dry-run"
+        run = _round_run(conn, settings, key)
     else:
-        mode = "send"
-    run = newest_sweep_run(conn, settings.cluster_name) if settings.cluster_name else None
-    mode = reportlog.start_round(conn, key, mode, run.id if run else None, now().astimezone(UTC))
+        mode = "dry-run" if settings.reports_mode == "dry-run" or not reportlog.any_finished_round(conn) else "send"
+        run = newest_sweep_run(conn, settings.cluster_name) if settings.cluster_name else None
     if run is None:
-        reportlog.finish_round(conn, key, now().astimezone(UTC))
-        log.info("owner reports: no completed sweep yet")
+        if existing is None:  # nothing recorded: a round with no run must not count as the first-round dry run
+            log.info("owner reports: no completed sweep yet")
+        else:
+            reportlog.finish_round(conn, key, now().astimezone(UTC))
         return RoundResult(key, mode, None, ())
+    mode = reportlog.start_round(conn, key, mode, run.id, now().astimezone(UTC))
 
     today = now().astimezone(UTC).date()
-    done = reportlog.recorded(conn, key)
+    done = reportlog.recorded(conn, key, ("owner", "fallback"))
     recipients, planned = _planned(conn, settings, run, today=today)
     with contextlib.ExitStack() as stack:
         state = _Round(conn, settings, key, run, stack, open_sender, now)
@@ -192,11 +205,11 @@ def run_round(
             if reason is not None:
                 state.record(address, kind, "skipped", reason=reason, fixable=report.fixable)
             elif mode == "dry-run":
-                log.info("owner reports (dry run): %s report to %s, %d fixable", kind, address, report.fixable)
+                log.info("owner reports (dry run): %s report to %s, %d fixable", kind, _masked(address), report.fixable)
                 state.record(address, kind, "dry-run", fixable=report.fixable)
             else:
                 state.send(address, kind, _owner_builder(conn, settings, run, report, today), report.fixable)
-        _admin(conn, settings, state, recipients, mode, done)
+        _admin(conn, settings, state, recipients, planned, mode)
     reportlog.finish_round(conn, key, now().astimezone(UTC))
     counts = {
         status: sum(o.status == status for o in state.outcomes) for status in ("sent", "dry-run", "skipped", "failed")
@@ -221,18 +234,39 @@ def _owner_builder(
     return build
 
 
+def _round_run(conn: sqlite3.Connection, settings: Settings, key: str) -> Run | None:
+    """The run a resumed round was started on; None when it had none or the run is gone."""
+    run_id = reportlog.round_run(conn, key)
+    if run_id is None or not settings.cluster_name:
+        return None
+    try:
+        return get_run(conn, settings.cluster_name, run_id)
+    except RunNotShown:
+        log.warning("owner reports: the run of round %s is gone, the round ends", key)
+        return None
+
+
 def _admin(
-    conn: sqlite3.Connection, settings: Settings, state: _Round, recipients: RecipientPlan, mode: Mode, done: set[str]
+    conn: sqlite3.Connection,
+    settings: Settings,
+    state: _Round,
+    recipients: RecipientPlan,
+    planned: list[Planned],
+    mode: Mode,
 ) -> None:
-    """The admin summary: sent in a send round and in a forced first-round dry run, only recorded in a configured one."""
+    """The admin summary: sent in a send round and in a forced first-round dry run, only recorded in a configured one.
+
+    It lists every owner and fallback row of the round, earlier passes included; the fixable counts come from this
+    pass's reports, which are built from the same run.
+    """
     address = settings.admin_recipient
-    if not address or address in done:
+    if not address or address in reportlog.recorded(conn, state.key, ("admin",)):
         return
     if not domain_allowed(address, settings.reports_allowed_domains):
         log.warning("owner reports: admin_recipient is outside the allowed domains, no summary sent")
         return
     if mode == "dry-run" and settings.reports_mode == "dry-run":
-        log.info("owner reports (dry run): admin summary to %s", address)
+        log.info("owner reports (dry run): admin summary to %s", _masked(address))
         state.record(address, "admin", "dry-run")
         return
     summary = AdminSummary(
@@ -240,7 +274,16 @@ def _admin(
         run=state.run,
         namespaces=tuple(admin_namespaces(conn, state.run.id)),
         plan=recipients,
-        outcomes=tuple(state.outcomes),
+        outcomes=_round_outcomes(conn, state.key, planned),
         dry_run=mode == "dry-run",
     )
     state.send(address, "admin", lambda from_address: admin_message(summary, to=address, from_address=from_address), 0)
+
+
+def _round_outcomes(conn: sqlite3.Connection, key: str, planned: list[Planned]) -> tuple[Outcome, ...]:
+    fixable = {recipient.address: report.fixable for recipient, report, _ in planned}
+    return tuple(
+        Outcome(row.recipient, row.kind, row.status, row.reason or row.error_class, fixable.get(row.recipient, 0))
+        for row in reportlog.round_sends(conn, key)
+        if row.kind != "admin"
+    )
