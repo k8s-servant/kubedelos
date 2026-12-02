@@ -1,0 +1,19 @@
+<!doctype html>
+<html><body style="font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; color: #1f2328; max-width: 720px; margin: 0 auto; padding: 16px;">
+{% if s.dry_run %}<p style="background: #fff8c5; padding: 8px; margin: 0 0 16px;"><strong>Dry run: this is what would have been sent.</strong></p>{% endif %}
+<h2 style="margin: 0 0 8px;">Owner report summary for {{ cluster }}</h2>
+<p style="color: #656d76; font-size: 13px; margin: 0 0 16px;">run #{{ s.run.number }}, {{ when }}</p>
+<p style="margin: 16px 0 4px;"><strong>Namespaces</strong> (raw counts, accepted risks included)</p>
+<table style="border-collapse: collapse; font-size: 14px;">
+<tr style="text-align: left; border-bottom: 1px solid #d0d7de;"><th style="padding: 4px 12px 4px 0;">Namespace</th><th style="padding: 4px 12px;">Owner</th><th style="padding: 4px 12px;">Team</th><th style="padding: 4px 12px;">Critical</th><th style="padding: 4px 12px;">High</th><th style="padding: 4px 12px;">Fixable</th></tr>
+{% for ns in s.namespaces %}<tr><td style="padding: 4px 12px 4px 0;">{{ ns.namespace }}</td><td style="padding: 4px 12px;">{{ ns.owner or 'none' }}</td><td style="padding: 4px 12px;">{{ ns.team or 'none' }}</td><td style="padding: 4px 12px;">{{ ns.critical }}</td><td style="padding: 4px 12px;">{{ ns.high }}</td><td style="padding: 4px 12px;">{{ ns.fixable }}</td></tr>
+{% endfor %}</table>
+{% if s.plan.unowned %}<p style="margin: 16px 0 4px;"><strong>Namespaces with no usable owner:</strong> {{ s.plan.unowned | join(', ') }}</p>{% endif %}
+{% if s.plan.unusable %}<p style="margin: 16px 0 4px;"><strong>Owner values that are not addresses</strong></p><ul style="margin: 0; padding-left: 20px;">{% for ns, part in s.plan.unusable %}<li>{{ ns }}: {{ part }}</li>{% endfor %}</ul>{% endif %}
+{% if s.plan.outside %}<p style="margin: 16px 0 4px;"><strong>Addresses outside the allowed domains</strong></p><ul style="margin: 0; padding-left: 20px;">{% for where, address in s.plan.outside %}<li>{{ where }}: {{ address }}</li>{% endfor %}</ul>{% endif %}
+<p style="margin: 16px 0 4px;"><strong>Emails this round</strong></p>
+<ul style="margin: 0; padding-left: 20px;">
+{% for o in s.outcomes %}<li>{{ o.recipient }} ({{ o.kind }}): {{ o.status }}{% if o.reason %} ({{ o.reason }}){% endif %}, {{ o.fixable }} fixable</li>
+{% else %}<li>none</li>
+{% endfor %}</ul>
+</body></html>

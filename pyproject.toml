@@ -54,7 +54,7 @@ kubedelos = "kubedelos.cli:app"
 include = ["kubedelos*"]
 
 [tool.setuptools.package-data]
-kubedelos = ["web/templates/**/*", "web/static/**/*"]
+kubedelos = ["web/templates/**/*", "web/static/**/*", "reports/templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,31 @@
+kubedelos found {{ report.fixable }} Critical/High findings with a fix in {{ cluster }}.
+{% if report.new and report.has_baseline %}{{ report.new }} of them are new since your last report.
+{% endif %}
+Your namespaces (accepted risks left out):
+{% for line in report.lines -%}
+- {{ line.namespace }}: {{ line.critical }} Critical, {{ line.high }} High, {{ line.fixable }} to fix, {{ line.new }} new
+{% if line.namespace in links %}  {{ links[line.namespace] }}
+{% endif %}
+{%- endfor %}
+{% if run_link %}All findings of this run:
+{{ run_link }}
+{% endif %}
+Fix these
+{% for image in report.images %}
+{{ image.ref }} (runs in {{ image.namespaces | join(', ') }}; {{ image.critical }} Critical, {{ image.high }} High)
+{% for fix in image.fixes -%}
+  - {{ fix.pkg_name or 'unknown package' }} {{ fix.installed_version }} -> {{ fix.fixed_version }}: {{ fix.vuln_ids | join(', ') }}{% if fix.new %} [new]{% endif %}
+
+{% endfor -%}
+{% endfor -%}
+{% if hidden_images %}
+{{ hidden_images }} more images are not listed here; the attached CSV has them all.
+{% endif %}
+{% if report.no_fix %}{{ report.no_fix }} Critical/High findings have no fix yet, in {{ report.no_fix_images }} images
+{% endif %}{% if report.accepted %}{{ report.accepted }} accepted risks are not listed
+{% endif %}
+--
+{{ cluster }}, run #{{ report.run.number }}, {{ when }}
+{% if report.recipient.kind == 'owner' %}You get this because you are an owner of namespace{{ 's' if report.lines | length > 1 }} {{ namespaces }} via the annotation {{ annotation }}
+{% else %}You get this because you are the fallback recipient for namespaces with no owner
+{% endif %}To stop it, remove the annotation or ask your kubedelos admin.

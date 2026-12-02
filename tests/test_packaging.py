@@ -20,6 +20,10 @@ EXPECTED = (
     "kubedelos/web/static/app.css",
     "kubedelos/web/static/logo.svg",
     "kubedelos/web/static/htmx.min.js",
+    "kubedelos/reports/templates/owner.html",
+    "kubedelos/reports/templates/owner.txt",
+    "kubedelos/reports/templates/admin.html",
+    "kubedelos/reports/templates/admin.txt",
 )
 
 
