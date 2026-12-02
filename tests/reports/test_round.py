@@ -25,10 +25,11 @@ NO_FIX = [("CVE-2026-0002", "HIGH", "zlib", "1.2", None)]
 
 
 class FakeSender:
-    def __init__(self, fail_for=(), raise_on_first=None, raise_from=None):
+    def __init__(self, fail_for=(), raise_on_first=None, raise_from=None, unsupported_for=()):
         self.sent = []
         self.calls = 0
         self.fail_for = set(fail_for)
+        self.unsupported_for = set(unsupported_for)
         self.raise_on_first = raise_on_first
         self.raise_from = raise_from  # (call number, exception): raise it on that call and every later one
 
@@ -44,6 +45,8 @@ class FakeSender:
             raise self.raise_on_first
         if self.raise_from is not None and self.calls >= self.raise_from[0]:
             raise self.raise_from[1]
+        if message["To"] in self.unsupported_for:
+            raise smtplib.SMTPNotSupportedError("SMTPUTF8 is not supported")
         if message["To"] in self.fail_for:
             raise smtplib.SMTPRecipientsRefused({message["To"]: (550, b"no such user, login s3cret-pass")})
         self.sent.append(message)
@@ -494,3 +497,19 @@ def test_refused_recipients_do_not_stop_the_round(conn, repo, tmp_path):
     sender = FakeSender(fail_for={"a@example.com", "b@example.com", "c@example.com"})
     _run(conn, _settings(tmp_path), Opener(sender))
     assert [m["To"] for m in sender.sent] == ["d@example.com", "e@example.com", "ops@example.com"]
+
+
+def test_an_address_smtp_cannot_send_to_fails_only_that_recipient(conn, repo, tmp_path):
+    _five_owners(repo)
+    _finished_round(conn)
+    sender = FakeSender(unsupported_for={"b@example.com"})
+    result = _run(conn, _settings(tmp_path), Opener(sender))
+    assert [m["To"] for m in sender.sent] == [
+        "a@example.com",
+        "c@example.com",
+        "d@example.com",
+        "e@example.com",
+        "ops@example.com",
+    ]
+    assert {o.recipient: o.status for o in result.outcomes}["b@example.com"] == "failed"
+    assert _rows(conn)["b@example.com"]["error_class"] == "SMTPNotSupportedError"

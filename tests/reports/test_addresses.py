@@ -21,6 +21,10 @@ def test_plausible(a):
         "x" * 250 + "@example.com",
         "a@example..com",
         "@example.com",
+        "jürgen@example.com",
+        "a@exämple.com",
+        "a\x01b@example.com",
+        "a\x7f@example.com",
     ],
 )
 def test_not_plausible(a):

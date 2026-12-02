@@ -44,7 +44,11 @@ NOTHING_FIXABLE = "nothing fixable"
 LIMIT = "limit"
 OUTSIDE = "outside allowed domains"
 DROPS_TO_STOP = 3  # consecutive dropped or refused connections that stop the round
-CONNECTION_ERRORS = (smtplib.SMTPAuthenticationError, SmtpSecurityError, ssl.SSLError, smtplib.SMTPNotSupportedError)
+CONNECTION_ERRORS = (
+    smtplib.SMTPAuthenticationError,
+    SmtpSecurityError,
+    ssl.SSLError,
+)  # SMTPNotSupportedError is per recipient on a send
 
 
 def _masked(address: str) -> str:

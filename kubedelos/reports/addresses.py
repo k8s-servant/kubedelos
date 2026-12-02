@@ -14,9 +14,11 @@ _DOMAIN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
 
 
 def plausible(address: str) -> bool:
-    """True for a single plain ``local@domain`` address: no whitespace, brackets, quotes, list separators or empty
+    """True for a single plain ASCII ``local@domain`` address: no whitespace or control characters, brackets, quotes, list separators or empty
     labels, at most 254 characters."""
-    if not address or len(address) > MAX_LENGTH or address.count("@") != 1:
+    if not address or len(address) > MAX_LENGTH or not (address.isascii() and address.isprintable()):
+        return False
+    if address.count("@") != 1:
         return False
     local, domain = address.split("@")
     if not local or any(char.isspace() or char in _FORBIDDEN_LOCAL for char in local):
