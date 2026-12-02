@@ -545,3 +545,8 @@ def test_deleting_is_refused_while_the_uis_own_scan_is_starting(client, seed, mo
     monkeypatch.setattr(client.app.state.scans, "view", lambda: starting)
     assert _forget(client, confirm="my-cluster").status_code == 409
     assert _counts(seed) == (2, 1)
+
+
+def test_smtp_password_never_shown(make_serve_client):
+    html = make_serve_client(smtp_password="s3cret-pass").get("/settings").text
+    assert "s3cret-pass" not in html and "KUBEDELOS_SMTP_PASSWORD" in html and "set (hidden)" in html

@@ -27,6 +27,10 @@ def test_cron_error_names_the_setting():
     assert cron_error("0 3 * * *", "UTC") is None
 
 
+def test_cron_error_names_the_given_setting():
+    assert cron_error("bad", "UTC", "KUBEDELOS_REPORTS_SCHEDULE").startswith("KUBEDELOS_REPORTS_SCHEDULE:")
+
+
 def test_cron_error_names_a_bad_time_zone():
     error = cron_error("0 3 * * *", "Mars/Olympus")
     assert error is not None and "KUBEDELOS_SWEEP_TIMEZONE" in error

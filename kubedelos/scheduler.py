@@ -20,8 +20,9 @@ JOB_ID = "sweep"
 MISFIRE_GRACE_S = 3600
 
 
-def cron_error(expr: str, timezone: str) -> str | None:
-    """None when ``expr`` is a valid 5-field cron in ``timezone``, else one line naming the setting to fix."""
+def cron_error(expr: str, timezone: str, setting: str = "KUBEDELOS_SWEEP_SCHEDULE") -> str | None:
+    """None when ``expr`` is a valid 5-field cron in ``timezone``, else one line naming the setting to fix (``setting``
+    for the schedule, the time zone setting for a bad zone)."""
     try:
         zone = ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -30,7 +31,7 @@ def cron_error(expr: str, timezone: str) -> str | None:
         CronTrigger.from_crontab(expr, timezone=zone)
     except ValueError as exc:
         reason = " ".join(str(exc).split())
-        return f"KUBEDELOS_SWEEP_SCHEDULE: {expr!r} is not a valid 5-field cron expression ({reason})"
+        return f"{setting}: {expr!r} is not a valid 5-field cron expression ({reason})"
     return None
 
 
