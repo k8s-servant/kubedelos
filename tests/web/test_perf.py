@@ -8,11 +8,14 @@ test seeds attack-surface facts and threat feeds the size of the real ones, so e
 import re
 import statistics
 import time
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
 
 from kubedelos.mcp_server import tools
+from kubedelos.reports import build
+from kubedelos.reports.recipients import Recipient
 from kubedelos.store import diff, queries, workloads
 from kubedelos.store.db import connect
 from kubedelos.web.app import create_app
@@ -26,6 +29,7 @@ SORTS = ("severity", "cve", "package", "image", "namespace", "fixed", "risk")
 FULL_SCAN = re.compile(r"^SCAN (finding|image_result|workload|scan_run|threat_intel|f|r|w|ti)\b")
 REACHED = re.compile(r"^SEARCH (finding|f) ")
 KEYED = re.compile(r"\(image_result_id=")
+TODAY = date(2026, 12, 7)
 PRIOR_RUNS = 4  # earlier runs that share the CVEs, so a lookup that reads every run's rows shows in the plan
 
 
@@ -102,6 +106,12 @@ def test_query_plans_use_indexes(tmp_path):
         "findings_export scored": lambda: queries.findings_export(
             conn, run_id, queries.FindingFilter(scored=True)
         ).fetchmany(10),
+        "newest_sweep_run": lambda: queries.newest_sweep_run(conn, CONTEXT),
+        "owner_report": lambda: build.owner_report(
+            conn, run, Recipient("a@example.com", "owner", ("ns-01", "ns-02")), today=TODAY, baseline_run_id=run_id - 1
+        ),
+        "owner csv_rows": lambda: list(build.csv_rows(conn, run_id, ["ns-01"], today=TODAY)),
+        "admin_namespaces": lambda: build.admin_namespaces(conn, run_id),
     }
     offenders = {}
     for name, call in calls.items():

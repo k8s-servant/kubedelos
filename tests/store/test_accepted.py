@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -210,3 +211,26 @@ def test_a_lowercase_cve_id_is_stored_as_trivy_writes_it(db):
     _accept(conn, " cve-2026-1 ")
     _accept(conn, "GHSA-abcd-ef12-3456")  # GHSA ids keep their lowercase part
     assert [e.vuln_id for e in accepted.register(conn, "ctx", None, TODAY)] == ["CVE-2026-1", "GHSA-abcd-ef12-3456"]
+
+
+def _scoped_keys(conn, run_id, namespaces):
+    rows = conn.execute(
+        f"WITH {accepted.SCOPED_ACCEPTED_CTES} SELECT ref, vuln_id FROM accepted",  # noqa: S608
+        {"run": run_id, "today": TODAY.isoformat(), "nss": json.dumps(namespaces)},
+    )
+    return {tuple(row) for row in rows}
+
+
+def test_scoped_acceptance_judges_only_the_given_namespaces(db):
+    conn, repo = db
+    run_id = _run(repo)
+    _add(repo, run_id, "a", ["web", "api"], ["CVE-1"])
+    _accept(conn, namespace="web")
+    assert _scoped_keys(conn, run_id, ["web"]) == {("a", "CVE-1")}
+    assert _scoped_keys(conn, run_id, ["web", "api"]) == set()
+    assert _keys(conn, run_id) == set()  # the unscoped rule still needs every namespace
+
+
+def test_both_forms_come_from_one_template():
+    assert accepted.ACCEPTED_CTES.replace(accepted._NS_SCOPE, "") == accepted.ACCEPTED_CTES
+    assert accepted.SCOPED_ACCEPTED_CTES.replace(accepted._NS_SCOPE, "") == accepted.ACCEPTED_CTES

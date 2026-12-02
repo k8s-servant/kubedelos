@@ -41,6 +41,7 @@ from kubedelos.store.queries import (
     get_run,
     kpis,
     newest_run,
+    newest_sweep_run,
     previous_comparable,
     result_runs,
     run_by_number,
@@ -133,6 +134,23 @@ def test_newest_run_skips_failed_cancelled_running_and_other_context(db):
     assert run.finished_at is not None and run.finished_at.tzinfo is not None
     assert run.pkg_types == "library,os"
     assert run.scope["namespaces"] == []
+
+
+def test_newest_sweep_run_ignores_ui_running_and_failed(db):
+    conn, repo = db
+    runs = []
+    for trigger, status in (("schedule", "ok"), ("ui", "ok"), ("schedule", "failed"), ("schedule", "running")):
+        run_id = repo.start_run("ctx", "ctx", trigger, "0.76.1", scan_level="library,os", scope=CLUSTER)
+        if status != "running":
+            repo.finish_run(run_id, status)
+        runs.append(run_id)
+    assert newest_sweep_run(conn, "ctx").id == runs[0]
+    assert newest_sweep_run(conn, "other") is None
+    narrow = repo.start_run(
+        "ctx", "ctx", "schedule", "0.76.1", scan_level="library,os", scope=_scope(namespaces=["web"])
+    )
+    repo.finish_run(narrow, "partial")
+    assert newest_sweep_run(conn, "ctx").id == narrow  # any scope
 
 
 K = "https://k.example.com"
