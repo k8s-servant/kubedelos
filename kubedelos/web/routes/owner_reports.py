@@ -47,7 +47,7 @@ def _find(planned: list[Planned], to: str) -> Planned | None:
 def owner_reports(request: Request, run_id: int | None = Query(None, ge=1, le=MAX_ID)) -> HTMLResponse:
     settings = request.app.state.settings
     now = request.app.state.clock()
-    serving = getattr(request.app.state, "reporter", None) is not None  # only the serve app has one
+    serving = request.app.state.serve
     ctx: dict = {"now": now, "run": None, "shown": None, "planned": [], "plan": None, "serving": serving}
     with open_db(request) as conn:
         shown_context(request, conn)
@@ -60,9 +60,11 @@ def owner_reports(request: Request, run_id: int | None = Query(None, ge=1, le=MA
         if run is not None:
             plan, planned = preview_plan(conn, settings, run, today=now.date())
             ctx.update(shown=run, plan=plan, planned=planned)
+        first_gate_open = reportlog.any_finished_round(conn) if serving else True
         if serving:
             ctx["rounds"] = reportlog.recent_rounds(conn, ROUNDS_SHOWN)
     ctx["mode"] = settings.reports_mode
+    ctx["first_dry_run"] = serving and settings.reports_mode == "send" and not first_gate_open
     return render(request, "owner_reports.html", ctx)
 
 

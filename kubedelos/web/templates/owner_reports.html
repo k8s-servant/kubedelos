@@ -13,6 +13,9 @@
   <section class="card report-card" aria-labelledby="owner-mode-title">
     <h2 class="card-title" id="owner-mode-title">Sending</h2>
     <p>Mode: <strong>{{ mode }}</strong>. Nothing is sent from this page.</p>
+    {%- if first_dry_run %}
+    <p>Next round: <strong>dry run</strong> (the first round after reports are turned on; only the admin summary is sent).</p>
+    {%- endif %}
   </section>
   {%- endif %}
   {%- if not shown %}

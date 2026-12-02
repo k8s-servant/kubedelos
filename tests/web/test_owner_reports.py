@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from kubedelos.config import Settings
 from kubedelos.models import Finding, ImageRef, ImageResult, InventoryItem, Severity, Workload
 from kubedelos.store import reportlog
-from tests.web.conftest import SERVE_HOST, FakeReporter, build_serve_app
+from tests.web.conftest import SERVE_HOST, build_serve_app
 
 PASSWORD = "smtp-secret-for-tests"
 
@@ -97,7 +97,6 @@ def test_serve_preview_shows_recent_rounds_and_mode(seed, worker, sweeper):
     now = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
     reportlog.start_round(seed.repo._conn, reportlog.fire_key(now), "dry-run", None, now)
     app = build_serve_app(seed, worker, sweeper, reports_mode="dry-run", smtp_host="smtp.example.com")
-    app.state.reporter = FakeReporter()
     with TestClient(app, base_url=f"http://{SERVE_HOST}") as serve_client:
         page = serve_client.get("/reports/owners").text
     assert "dry-run" in page and "2026-12-07" in page
@@ -135,3 +134,17 @@ def test_preview_never_shows_the_smtp_password(client, seed):
 def test_reports_page_links_owner_emails(client, seed):
     _run(seed)
     assert "/reports/owners" in client.get("/reports").text
+
+
+def test_serve_preview_says_the_next_round_is_a_dry_run(seed, worker, sweeper):
+    _run(seed)
+    app = build_serve_app(seed, worker, sweeper, reports_mode="send", smtp_host="smtp.example.com",
+                          smtp_from_address="reports@example.com")  # fmt: skip
+    with TestClient(app, base_url=f"http://{SERVE_HOST}") as serve_client:
+        assert "Next round: <strong>dry run</strong>" in serve_client.get("/reports/owners").text
+        conn = seed.repo._conn
+        now = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
+        key = reportlog.fire_key(now)
+        reportlog.start_round(conn, key, "dry-run", 1, now)
+        reportlog.finish_round(conn, key, now)
+        assert "Next round" not in serve_client.get("/reports/owners").text
