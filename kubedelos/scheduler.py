@@ -26,6 +26,44 @@ REPORT_JOB_ID = "reports"
 MISFIRE_GRACE_S = 3600
 
 
+_DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def _weekday_names(field: str) -> str:
+    """Rewrite a cron day-of-week field that uses numbers (0 and 7 are Sunday, 1 is Monday) as day names.
+
+    APScheduler 3 counts 0 as Monday, so a numeric field is expanded here with standard cron meaning; a token without
+    digits (``*``, ``mon-fri``) is left for APScheduler. A bad number raises ValueError."""
+    out: list[str] = []
+    for token in field.split(","):
+        base, _, step_text = token.partition("/")
+        if base == "*" and step_text:
+            base = "0-6"
+        if not any(ch.isdigit() for ch in base):
+            out.append(token)
+            continue
+        try:
+            step = int(step_text) if step_text else 1
+            lo, _, hi = base.partition("-")
+            first = int(lo)
+            last = int(hi) if hi else (7 if step_text else first)
+        except ValueError:
+            raise ValueError(f"unreadable weekday {token!r}") from None
+        if not (0 <= first <= last <= 7) or step < 1:
+            raise ValueError(f"weekday {token!r} is out of range 0-7")
+        out.extend(_DAYS[n % 7] for n in range(first, last + 1, step))
+    return ",".join(dict.fromkeys(out))
+
+
+def cron_trigger(expr: str, zone: ZoneInfo) -> CronTrigger:
+    """A trigger for the 5-field cron ``expr`` in ``zone``, reading weekday numbers as cron does."""
+    fields = expr.split()
+    if len(fields) == 5 and any(ch.isdigit() for ch in fields[4]):
+        fields[4] = _weekday_names(fields[4])
+        expr = " ".join(fields)
+    return CronTrigger.from_crontab(expr, timezone=zone)
+
+
 def cron_error(expr: str, timezone: str, setting: str = "KUBEDELOS_SWEEP_SCHEDULE") -> str | None:
     """None when ``expr`` is a valid 5-field cron in ``timezone``, else one line naming the setting to fix (``setting``
     for the schedule, the time zone setting for a bad zone)."""
@@ -34,7 +72,7 @@ def cron_error(expr: str, timezone: str, setting: str = "KUBEDELOS_SWEEP_SCHEDUL
     except (ZoneInfoNotFoundError, ValueError):
         return f"KUBEDELOS_SWEEP_TIMEZONE: unknown time zone {timezone!r}"
     try:
-        CronTrigger.from_crontab(expr, timezone=zone)
+        cron_trigger(expr, zone)
     except ValueError as exc:
         reason = " ".join(str(exc).split())
         return f"{setting}: {expr!r} is not a valid 5-field cron expression ({reason})"
@@ -57,7 +95,7 @@ class Sweeper:
             return
         self._scheduler.add_job(
             self._on_fire,
-            CronTrigger.from_crontab(self._settings.sweep_schedule, timezone=self._zone),
+            cron_trigger(self._settings.sweep_schedule, self._zone),
             id=JOB_ID,
             coalesce=True,
             max_instances=1,
@@ -81,7 +119,7 @@ class Sweeper:
 def due_fire(expr: str, timezone: str, now: datetime, grace_s: int = MISFIRE_GRACE_S) -> datetime | None:
     """The newest cron fire time in ``(now - grace_s, now]`` (aware, in ``timezone``), or None when there is none."""
     zone = ZoneInfo(timezone)
-    trigger = CronTrigger.from_crontab(expr, timezone=zone)
+    trigger = cron_trigger(expr, zone)
     start = now.astimezone(zone) - timedelta(seconds=grace_s)
     latest: datetime | None = None
     fire = trigger.get_next_fire_time(None, start)
@@ -109,7 +147,7 @@ class ReportScheduler:
             return
         self._scheduler.add_job(
             self._tick,
-            CronTrigger.from_crontab(self._settings.reports_schedule, timezone=self._zone),
+            cron_trigger(self._settings.reports_schedule, self._zone),
             id=REPORT_JOB_ID,
             coalesce=True,
             max_instances=1,
