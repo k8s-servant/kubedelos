@@ -41,3 +41,11 @@ Keep that list to namespaces whose Secrets you accept sharing with this deployme
 Threat feeds are on and networkPolicy.egress restricts egress: allow HTTPS (443) to www.cisa.gov and
 epss.empiricalsecurity.com, or the downloads time out before each scan and the risk score counts no known exploitation.
 {{- end }}
+{{- if ne .Values.reports.mode "off" }}
+
+Owner reports are {{ .Values.reports.mode }}, on {{ .Values.reports.schedule | quote }} ({{ .Values.sweep.timezone }}).
+{{- with .Values.reports.fallbackRecipient }} Fallback recipient: {{ . }}.{{ end }}
+{{- with .Values.reports.adminRecipient }} Admin recipient: {{ . }}.{{ end }}
+{{- if eq .Values.reports.mode "dry-run" }} Nothing is sent; set reports.mode to send when the dry run looks right.{{ end }}
+If networkPolicy.egress is set, allow the SMTP host on its port.
+{{- end }}

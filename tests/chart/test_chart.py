@@ -754,3 +754,111 @@ def test_artifacthub_annotations_are_yaml_lists_of_links():
         entries = yaml.safe_load(annotations[key])
         assert entries and all(e["url"].startswith("https://") for e in entries), key
         assert all("k8s-servant/kubedelos" in e["url"] for e in entries), key
+
+
+REPORTS_SEND = {
+    "reports": {
+        "mode": "send",
+        "allowedDomains": ["example.com", "example.org"],
+        "uiUrl": "https://kubedelos.example.com",
+        "fallbackRecipient": "fallback@example.com",
+        "adminRecipient": "admin@example.com",
+        "smtp": {
+            "host": "smtp.example.com",
+            "username": "mailer",
+            "fromAddress": "kubedelos@example.com",
+            "existingSecret": "smtp-credentials",
+        },
+    }
+}
+
+
+def _env(docs: list[dict]) -> dict:
+    return {item["name"]: item for item in kind(docs, "Deployment")["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+def test_reports_off_by_default_sets_no_smtp_env(render):
+    docs = render()
+    data = kind(docs, "ConfigMap")["data"]
+    assert not [key for key in data if "REPORTS" in key or "SMTP" in key or key.endswith(("UI_URL", "_RECIPIENT"))]
+    assert "env" not in kind(docs, "Deployment")["spec"]["template"]["spec"]["containers"][0]
+
+
+def test_reports_send_renders_env_and_secret_ref(render, monkeypatch):
+    docs = render(REPORTS_SEND)
+    data = kind(docs, "ConfigMap")["data"]
+    assert data["KUBEDELOS_REPORTS_MODE"] == "send"
+    assert data["KUBEDELOS_REPORTS_SCHEDULE"] == "0 7 * * 1"
+    assert data["KUBEDELOS_REPORTS_ALLOWED_DOMAINS"] == "example.com,example.org"
+    assert data["KUBEDELOS_UI_URL"] == "https://kubedelos.example.com"
+    assert data["KUBEDELOS_FALLBACK_RECIPIENT"] == "fallback@example.com"
+    assert data["KUBEDELOS_ADMIN_RECIPIENT"] == "admin@example.com"
+    assert data["KUBEDELOS_REPORTS_SKIP_EMPTY"] == "true"
+    assert data["KUBEDELOS_REPORTS_MAX_PER_ROUND"] == "200"
+    assert data["KUBEDELOS_SMTP_HOST"] == "smtp.example.com"
+    assert data["KUBEDELOS_SMTP_PORT"] == "587"
+    assert data["KUBEDELOS_SMTP_SECURITY"] == "starttls"
+    assert data["KUBEDELOS_SMTP_USERNAME"] == "mailer"
+    assert data["KUBEDELOS_SMTP_FROM_ADDRESS"] == "kubedelos@example.com"
+    assert "KUBEDELOS_SMTP_PASSWORD" not in data
+    password = _env(docs)["KUBEDELOS_SMTP_PASSWORD"]
+    assert password == {
+        "name": "KUBEDELOS_SMTP_PASSWORD",
+        "valueFrom": {"secretKeyRef": {"name": "smtp-credentials", "key": "password"}},
+    }
+    for key, value in data.items():
+        monkeypatch.setenv(key, value)
+    settings = Settings()
+    assert settings.reports_mode == "send"
+    assert settings.reports_allowed_domains == ["example.com", "example.org"]
+
+
+def test_reports_without_secret_set_no_password_env(render):
+    values = {"reports": {"mode": "dry-run", "smtp": {"host": "smtp.example.com"}}}
+    docs = render(values)
+    assert "env" not in kind(docs, "Deployment")["spec"]["template"]["spec"]["containers"][0]
+    assert kind(docs, "ConfigMap")["data"]["KUBEDELOS_REPORTS_MODE"] == "dry-run"
+
+
+def test_bare_off_is_rejected_by_the_schema(render_error):
+    # An unquoted `mode: off` is the YAML boolean false.
+    assert "reports" in render_error({**BASE, "reports": {"mode": False}})
+
+
+def test_uiurl_must_be_http(render_error):
+    assert "uiUrl" in render_error({**BASE, "reports": {"uiUrl": "ftp://example.com"}})
+
+
+def _with_smtp(**smtp) -> dict:
+    merged = {**REPORTS_SEND["reports"]["smtp"], **smtp}
+    return {**BASE, "reports": {**REPORTS_SEND["reports"], "smtp": {k: v for k, v in merged.items() if v is not None}}}
+
+
+def test_send_without_from_address_fails(render_error):
+    assert "reports.smtp.fromAddress" in render_error(_with_smtp(fromAddress=None))
+
+
+def test_send_without_host_fails(render_error):
+    assert "reports.smtp.host" in render_error(_with_smtp(host=None))
+
+
+def test_username_without_secret_fails(render_error):
+    assert "existingSecret" in render_error(_with_smtp(existingSecret=None))
+
+
+def test_none_with_username_fails(render_error):
+    assert "security" in render_error(_with_smtp(security="none"))
+
+
+def test_none_without_username_renders(render):
+    docs = render(_with_smtp(security="none", username=None, existingSecret=None))
+    assert kind(docs, "ConfigMap")["data"]["KUBEDELOS_SMTP_SECURITY"] == "none"
+    assert "KUBEDELOS_SMTP_USERNAME" not in kind(docs, "ConfigMap")["data"]
+
+
+def test_notes_mention_smtp_egress(notes):
+    text = notes(REPORTS_SEND)
+    assert "If networkPolicy.egress is set, allow the SMTP host on its port." in text
+    assert "send" in text
+    assert "admin@example.com" in text
+    assert "SMTP" not in notes()
