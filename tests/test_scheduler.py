@@ -136,19 +136,52 @@ def test_report_scheduler_start_tick_recovers_a_missed_round(reporters, tmp_path
     assert reporter.next_run() is not None
 
 
+def _watch_ticks(reporter):
+    """Wrap ``_tick`` so a test can wait for a tick to finish."""
+    finished = threading.Event()
+    real = reporter._tick
+
+    def tick():
+        try:
+            real()
+        finally:
+            finished.set()
+
+    reporter._tick = tick
+    return finished
+
+
 def test_report_scheduler_start_tick_does_nothing_outside_grace(reporters, tmp_path):
+    calls = []
+    reporter = _reporter(
+        reporters, tmp_path, calls.append, datetime(2026, 12, 7, 12, 0, tzinfo=UTC), reports_mode="dry-run"
+    )
+    finished = _watch_ticks(reporter)
+    reporter.start()
+    assert finished.wait(5)
+    assert calls == []
+
+
+def test_report_scheduler_start_tick_survives_a_late_start(reporters, tmp_path, monkeypatch):
+    got = []
+    done = threading.Event()
     reporter = _reporter(
         reporters,
         tmp_path,
-        lambda fire: pytest.fail("no round is due"),
-        datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        lambda fire: (got.append(fire), done.set()),
+        datetime(2026, 12, 7, 7, 20, tzinfo=UTC),
         reports_mode="dry-run",
     )
+    real_start = reporter._scheduler.start
+
+    def late_start(*args, **kwargs):
+        time.sleep(2.5)  # longer than APScheduler's default 1 s misfire grace
+        real_start(*args, **kwargs)
+
+    monkeypatch.setattr(reporter._scheduler, "start", late_start)
     reporter.start()
-    deadline = time.monotonic() + 5
-    while reporter._scheduler.get_job("reports-start") is not None and time.monotonic() < deadline:
-        time.sleep(0.01)  # the start-up tick has run (and found nothing due)
-    reporter.stop()
+    assert done.wait(5)
+    assert got == [datetime(2026, 12, 7, 7, 0, tzinfo=UTC)]
 
 
 def test_overlapping_ticks_run_once(reporters, tmp_path):
@@ -207,3 +240,21 @@ def test_cron_error_rejects_a_weekday_number_out_of_range():
     for expr in ("0 7 * * 8", "0 7 * * 5-9"):
         error = cron_error(expr, "UTC")
         assert error is not None and "KUBEDELOS_SWEEP_SCHEDULE" in error and "\n" not in error
+
+
+@pytest.mark.parametrize("expr", ["0 7 * * 1/", "0 7 * * 8", "0 7 * * 5-9", "0 7 * * 0-8", "0 7 * * 1/0"])
+def test_cron_error_rejects_bad_weekday_tokens(expr):
+    assert cron_error(expr, "UTC") is not None
+
+
+@pytest.mark.parametrize(
+    ("expr", "weekdays"),
+    [
+        ("0 7 * * mon,3", {"Mon", "Wed"}),
+        ("0 7 * * 0-7", {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}),
+        ("0 7 * * 5-7", {"Fri", "Sat", "Sun"}),
+        ("0 7 * * 5/2", {"Fri", "Sun"}),
+    ],
+)
+def test_cron_weekday_edge_forms(expr, weekdays):
+    assert set(_fires(expr, 10)) == weekdays

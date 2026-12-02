@@ -642,6 +642,25 @@ def test_serve_report_callback_runs_a_round_and_survives_failure(serve_env, monk
     assert "secret detail" not in caplog.text
 
 
+def test_serve_report_callback_logs_a_database_error_by_class(serve_env, monkeypatch, caplog):
+    from datetime import UTC, datetime
+
+    from kubedelos import cli
+
+    monkeypatch.setenv("KUBEDELOS_REPORTS_MODE", "dry-run")
+    assert CliRunner().invoke(app, ["serve"]).exit_code == 0
+    on_due = serve_env["app"]["reporter"].on_due
+
+    def broken(path):
+        raise OSError("disk /secret/path")
+
+    monkeypatch.setattr(cli, "connect", broken)
+    with caplog.at_level("ERROR"):
+        on_due(datetime(2026, 11, 23, 7, 0, tzinfo=UTC))
+    assert "owner reports: round failed (OSError)" in caplog.text
+    assert "/secret/path" not in caplog.text
+
+
 def test_serve_binds_public_by_default(serve_env):
     r = CliRunner().invoke(app, ["serve"])
     assert r.exit_code == 0, r.output

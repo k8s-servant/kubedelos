@@ -448,15 +448,17 @@ def _serve(settings: Settings, host: str, port: int) -> None:
     sweeper = Sweeper(settings, worker.enqueue_sweep)
 
     def run_report_round(fire: datetime) -> None:
-        conn = connect(settings.db_path)
+        conn = None
         try:
+            conn = connect(settings.db_path)
             reports_round.run_round(
                 conn, settings, fire=fire, open_sender=lambda: smtp.from_settings(settings), now=clock
             )
         except Exception as exc:
             logging.getLogger("kubedelos.reports").error("owner reports: round failed (%s)", type(exc).__name__)
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     reporter = ReportScheduler(settings, run_report_round, clock)
     web_app = create_serve_app(settings, runner=runner, worker=worker, sweeper=sweeper, reporter=reporter, clock=clock)

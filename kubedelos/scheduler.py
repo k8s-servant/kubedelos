@@ -36,17 +36,17 @@ def _weekday_names(field: str) -> str:
     digits (``*``, ``mon-fri``) is left for APScheduler. A bad number raises ValueError."""
     out: list[str] = []
     for token in field.split(","):
-        base, _, step_text = token.partition("/")
-        if base == "*" and step_text:
+        base, slash, step_text = token.partition("/")
+        if base == "*" and slash:
             base = "0-6"
         if not any(ch.isdigit() for ch in base):
             out.append(token)
             continue
         try:
-            step = int(step_text) if step_text else 1
+            step = int(step_text) if slash else 1
             lo, _, hi = base.partition("-")
             first = int(lo)
-            last = int(hi) if hi else (7 if step_text else first)
+            last = int(hi) if hi else (7 if slash else first)
         except ValueError:
             raise ValueError(f"unreadable weekday {token!r}") from None
         if not (0 <= first <= last <= 7) or step < 1:
@@ -153,7 +153,11 @@ class ReportScheduler:
             max_instances=1,
             misfire_grace_time=MISFIRE_GRACE_S,
         )
-        self._scheduler.add_job(self._tick, id=f"{REPORT_JOB_ID}-start")  # no trigger: runs once, now (recovery)
+        # No trigger: runs once, now (the restart recovery). It keeps the grace of the cron job, since APScheduler's
+        # default of 1 s would drop it when starting the scheduler is slow.
+        self._scheduler.add_job(
+            self._tick, id=f"{REPORT_JOB_ID}-start", coalesce=True, misfire_grace_time=MISFIRE_GRACE_S
+        )
         self._scheduler.start()
 
     def stop(self) -> None:
