@@ -30,7 +30,6 @@ Registry tokens are never written to the database and never logged, not even in 
 - **Your image registries**, for the image layers Trivy scans.
 - **The CISA KEV and EPSS feeds** for the [risk score](risk-score.md#the-threat-feeds): plain GETs that carry nothing
   about your cluster. They are off by default in the Helm chart.
-
 - **Owner report emails**, when you turn them on in `kubedelos serve`: image names, package versions and CVE ids of
   a recipient's own namespaces, sent through the SMTP server you name. They are off by default, and
   [allowed domains](owner-reports.md#allowed-domains) keep them inside your organisation. The SMTP password comes only
@@ -44,7 +43,9 @@ calls.
 The SQLite database holds the inventory (image refs, workloads, namespaces, owner and team from namespace metadata),
 the findings, the attack-surface facts and the risk acceptances. On your machine it lives in your user data directory,
 created `0700`, with the database files `0600` ([where](install.md#where-kubedelos-keeps-its-files)). In a cluster it
-lives on the chart's volume. `kubedelos mcp` opens it read-only.
+lives on the chart's volume. `kubedelos mcp` opens it read-only. With owner reports on, the database also holds each
+report round and each send: the recipient address, kind, status, skip reason and the error's class name, never the
+server's message or the password.
 
 ## The local web UI
 

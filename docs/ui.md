@@ -89,7 +89,7 @@ follows the system light or dark theme.
   print report, or pick a run and the findings filters (severity, namespace, fix, package class, accepted; Critical and
   High ticked) and download the CSV. The forms send what `/report` and `/findings.csv` take, so a CSV from here holds
   the same rows as the Findings page with those filters.
-- **Owner emails (`/reports/owners`)**: Reports, then Owner emails. A preview of the weekly [owner
+- **Owner emails (`/reports/owners`)**: Reports, then the Preview owner emails link. A preview of the weekly [owner
   report](owner-reports.md) emails a round would send for a run: the recipient, namespaces and fixable count of each,
   and why one would be skipped. Each email opens as text and downloads as an `.eml` file. Read-only; under `serve` it
   also shows the mode and the recent rounds.
