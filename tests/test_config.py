@@ -322,3 +322,20 @@ def test_blank_optional_strings_are_none(monkeypatch):
     monkeypatch.setenv("KUBEDELOS_UI_URL", "")
     s = Settings()
     assert s.smtp_host is None and s.smtp_password is None and s.ui_url is None
+
+
+def test_smtp_username_without_password_refused_when_sending():
+    with pytest.raises(ValidationError, match="KUBEDELOS_SMTP_PASSWORD"):
+        Settings(
+            reports_mode="send", smtp_host="smtp.example.com", smtp_from_address="r@example.com", smtp_username="mailer"
+        )
+    Settings(reports_mode="dry-run", smtp_username="mailer")
+    Settings(reports_mode="off", smtp_username="mailer")
+
+
+@pytest.mark.parametrize(
+    "url", ["https://user:pw@kubedelos.example.com", "https://kubedelos.example.com/a b", "https://x.example.com/\nx"]
+)
+def test_ui_url_refuses_userinfo_and_whitespace(url):
+    with pytest.raises(ValidationError, match="KUBEDELOS_UI_URL"):
+        Settings(ui_url=url)

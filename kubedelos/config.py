@@ -199,6 +199,8 @@ class Settings(BaseSettings):
         scheme, sep, rest = value.partition("://")
         if scheme.lower() not in {"http", "https"} or not sep or not rest.strip("/"):
             raise ValueError("KUBEDELOS_UI_URL must be an http:// or https:// address")
+        if any(char.isspace() for char in value) or "@" in rest.split("/", 1)[0]:
+            raise ValueError("KUBEDELOS_UI_URL must not contain whitespace or credentials (user@host)")
         return value.rstrip("/")
 
     @field_validator("fallback_recipient", "admin_recipient", "smtp_from_address")
@@ -216,6 +218,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "KUBEDELOS_SMTP_SECURITY: none is allowed only without a username, so a password never crosses in clear"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _send_mode_needs_a_password_with_a_username(self) -> Self:
+        if self.reports_mode == "send" and self.smtp_username and self.smtp_password is None:
+            raise ValueError("KUBEDELOS_SMTP_PASSWORD is required when KUBEDELOS_SMTP_USERNAME is set")
         return self
 
     @model_validator(mode="after")

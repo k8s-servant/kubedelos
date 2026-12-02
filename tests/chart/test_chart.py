@@ -808,6 +808,7 @@ def test_reports_send_renders_env_and_secret_ref(render, monkeypatch):
     }
     for key, value in data.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("KUBEDELOS_SMTP_PASSWORD", "from-the-secret")  # the pod gets it from the Secret
     settings = Settings()
     assert settings.reports_mode == "send"
     assert settings.reports_allowed_domains == ["example.com", "example.org"]
