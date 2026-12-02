@@ -159,3 +159,38 @@ def test_acceptances_are_untouched(conn):
     conn.commit()
     prune(conn, now=NOW, retention_days=90)
     assert _count(conn, "acceptance") == 1
+
+
+def _round(conn, fire_time, started_at, run_id=None):
+    conn.execute(
+        "INSERT INTO report_round (fire_time, mode, started_at) VALUES (?, 'send', ?)", (fire_time, started_at)
+    )
+    conn.execute(
+        "INSERT INTO report_send (fire_time, recipient, kind, run_id, status, at)"
+        " VALUES (?, 'a@example.com', 'owner', ?, 'sent', ?)",
+        (fire_time, run_id, started_at),
+    )
+    conn.commit()
+
+
+def test_prune_drops_old_report_rounds_and_keeps_recent(conn):
+    _round(conn, "old", (NOW - timedelta(days=200)).isoformat())
+    _round(conn, "new", (NOW - timedelta(days=1)).isoformat())
+    prune(conn, now=NOW, retention_days=90)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["new"]
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_send")] == ["new"]
+
+
+def test_prune_keeps_report_rounds_when_retention_is_off(conn):
+    _round(conn, "old", (NOW - timedelta(days=200)).isoformat())
+    prune(conn, now=NOW, retention_days=0)
+    assert _count(conn, "report_round") == 1
+    assert _count(conn, "report_send") == 1
+
+
+def test_prune_runs_with_report_rows_succeeds(conn):
+    old = _run(conn, 200)
+    _run(conn, 1)
+    _round(conn, "r", (NOW - timedelta(days=1)).isoformat(), run_id=old)
+    assert prune(conn, now=NOW, retention_days=90) == [old]
+    assert _count(conn, "report_send") == 1

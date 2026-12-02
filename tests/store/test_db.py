@@ -47,7 +47,7 @@ def test_migration_13_backfills_risk_points(tmp_path):
     old.close()
     conn = connect(path)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS) == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS) == 17
         points = [r[0] for r in conn.execute("SELECT risk_points FROM workload ORDER BY id")]
         assert points == [workload_points(_FACTS), NO_FACTS_POINTS, NO_FACTS_POINTS]
         assert NO_FACTS_POINTS == 18
@@ -143,5 +143,25 @@ def test_migration_15_leaves_existing_runs_without_a_trivy_db_date(tmp_path):
     conn = connect(path)
     try:
         assert _rows(conn, "SELECT trivy_db_built_at FROM scan_run") == [(None,)]
+    finally:
+        conn.close()
+
+
+def test_migration_17_tables(tmp_path):
+    conn = connect(tmp_path / "k.db")
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
+        conn.execute("INSERT INTO report_round (fire_time, mode, started_at) VALUES ('f', 'send', 'now')")
+        conn.execute(
+            "INSERT INTO report_send (fire_time, recipient, kind, status, at) VALUES ('f', 'a@example.com', 'owner', 'sent', 'now')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO report_round (fire_time, mode, started_at) VALUES ('g', 'bogus', 'now')")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO report_send (fire_time, recipient, kind, status, at) VALUES ('nope', 'a', 'owner', 'sent', 'n')"
+            )
+        conn.execute("DELETE FROM report_round WHERE fire_time = 'f'")
+        assert _rows(conn, "SELECT COUNT(*) FROM report_send") == [(0,)]
     finally:
         conn.close()

@@ -1,4 +1,4 @@
-"""Retention: delete scan runs past the retention period, and expired image-cache rows.
+"""Retention: delete scan runs past the retention period, and expired image-cache rows and report rounds.
 
 ``kubedelos serve`` runs on a schedule and would otherwise grow the database without bound. The newest ``ok`` or
 ``partial`` run of each (cluster, scope, package types) always stays, so the latest result of every comparable scan
@@ -57,5 +57,6 @@ def prune(
             )
         ]
         delete_runs(conn, doomed)
+        conn.execute("DELETE FROM report_round WHERE started_at < ?", (cutoff,))  # its sends go by ON DELETE CASCADE
         conn.execute("DELETE FROM scan_request WHERE state != 'queued' AND requested_at < ?", (cutoff,))
         return doomed
