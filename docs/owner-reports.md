@@ -150,7 +150,7 @@ With reports on, the chart refuses `mode: send` without `smtp.host` and `smtp.fr
 
 ## The preview
 
-**Reports, then Owner emails** (`/reports/owners`) shows what a round would do with the run shown: each email's
+**Reports, then the Preview owner emails link** (`/reports/owners`) shows what a round would do with the run shown: each email's
 recipient, kind (owner or fallback), namespaces and fixable count, whether it would go out, and if not, why (nothing
 fixable, over the limit, outside the allowed domains). It also lists the namespaces and values that cannot be mailed.
 Each email opens as plain text, and can be downloaded as an `.eml` file with its HTML body and CSV.
@@ -160,6 +160,11 @@ as a round, so its order, skips and limit match. Under `serve` it also shows the
 how many were sent, dry run, skipped or failed.
 
 ## What is recorded
+
+The "new" markers compare a run with the run before it, so they need runs kept at least as long as the report interval
+(`KUBEDELOS_RETENTION_DAYS`, chart `retentionDays`). The history of report rounds is kept at least 35 days, whatever
+the retention, and the newest round that opened the dry-run gate is never pruned.
+
 
 Each round and each email gets a row in the database: the round's scheduled time, the recipient, the kind, the run it
 used, the result (`sent`, `dry-run`, `skipped` or `failed`), and for a failure the exception class. That is what stops a

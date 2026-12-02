@@ -1,4 +1,5 @@
-"""Retention: delete scan runs past the retention period, and expired image-cache rows and report rounds.
+"""Retention: delete scan runs past the retention period, and expired image-cache rows and report rounds
+(the latter kept at least 35 days, plus the newest one that opens the first-round dry-run gate).
 
 ``kubedelos serve`` runs on a schedule and would otherwise grow the database without bound. The newest ``ok`` or
 ``partial`` run of each (cluster, scope, package types) always stays, so the latest result of every comparable scan
@@ -8,7 +9,10 @@ survives however old it is, and a run a queued retry still names stays too. Acce
 import sqlite3
 from datetime import datetime, timedelta
 
+from kubedelos.store import reportlog
 from kubedelos.store.queue import write_lock
+
+REPORT_HISTORY_DAYS = 35  # report rounds are kept at least this long, whatever the run retention
 
 
 def delete_runs(conn: sqlite3.Connection, run_ids: list[int]) -> None:
@@ -57,6 +61,16 @@ def prune(
             )
         ]
         delete_runs(conn, doomed)
-        conn.execute("DELETE FROM report_round WHERE started_at < ?", (cutoff,))  # its sends go by ON DELETE CASCADE
+        # Round history outlives short run retention (the dry-run gate and "new" markers need it): at least
+        # REPORT_HISTORY_DAYS, and never the newest round that opens the gate. Its sends go by ON DELETE CASCADE.
+        report_cutoff = (now - timedelta(days=max(retention_days, REPORT_HISTORY_DAYS))).isoformat()
+        conn.execute(
+            f"""
+            DELETE FROM report_round WHERE started_at < ?
+              AND fire_time IS NOT (SELECT r.fire_time FROM report_round r WHERE {reportlog.GATE_ROUND}
+                             ORDER BY r.started_at DESC, r.fire_time DESC LIMIT 1)
+            """,  # noqa: S608 (GATE_ROUND is a constant)
+            (report_cutoff,),
+        )
         conn.execute("DELETE FROM scan_request WHERE state != 'queued' AND requested_at < ?", (cutoff,))
         return doomed

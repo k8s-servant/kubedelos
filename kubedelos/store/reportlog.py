@@ -64,19 +64,17 @@ def finish_round(conn: sqlite3.Connection, fire_time: str, now: datetime) -> Non
         conn.execute("UPDATE report_round SET finished_at = ? WHERE fire_time = ?", (now.isoformat(), fire_time))
 
 
+# A round that someone could have seen (see any_finished_round); ``r`` is the report_round row.
+GATE_ROUND = """r.finished_at IS NOT NULL AND r.run_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM report_send s WHERE s.fire_time = r.fire_time AND s.kind = 'admin'
+                            AND s.status IN ('failed', 'skipped'))"""
+
+
 def any_finished_round(conn: sqlite3.Connection) -> bool:
     """Whether a round that someone could have seen has finished: it ran on a run, and its admin summary (when it had
     one) was not failed or skipped. Otherwise nobody saw the dry run's list, so the next round must be a dry run too.
     """
-    row = conn.execute(
-        """
-        SELECT 1 FROM report_round r
-        WHERE r.finished_at IS NOT NULL AND r.run_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM report_send s WHERE s.fire_time = r.fire_time AND s.kind = 'admin'
-                            AND s.status IN ('failed', 'skipped'))
-        LIMIT 1
-        """
-    )
+    row = conn.execute(f"SELECT 1 FROM report_round r WHERE {GATE_ROUND} LIMIT 1")  # noqa: S608 (constant)
     return row.fetchone() is not None
 
 

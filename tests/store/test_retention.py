@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from kubedelos.models import Finding, ImageRef, ImageResult, InventoryItem, Severity, Workload
-from kubedelos.store import queue
+from kubedelos.store import queue, reportlog
 from kubedelos.store.db import connect
 from kubedelos.store.repo import Repo
 from kubedelos.store.retention import prune
@@ -194,3 +194,28 @@ def test_prune_runs_with_report_rows_succeeds(conn):
     _round(conn, "r", (NOW - timedelta(days=1)).isoformat(), run_id=old)
     assert prune(conn, now=NOW, retention_days=90) == [old]
     assert _count(conn, "report_send") == 1
+
+
+def _finish(conn, fire_time, run_id=1):
+    conn.execute(
+        "UPDATE report_round SET finished_at = started_at, run_id = ? WHERE fire_time = ?", (run_id, fire_time)
+    )
+    conn.commit()
+
+
+def test_short_retention_keeps_report_rounds_under_35_days(conn):
+    _round(conn, "week", (NOW - timedelta(days=7)).isoformat())
+    _round(conn, "forty", (NOW - timedelta(days=40)).isoformat())
+    prune(conn, now=NOW, retention_days=5)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["week"]
+
+
+def test_newest_round_that_opens_the_gate_is_kept_however_old(conn):
+    _round(conn, "older", (NOW - timedelta(days=500)).isoformat())
+    _round(conn, "gate", (NOW - timedelta(days=400)).isoformat())
+    _round(conn, "unfinished", (NOW - timedelta(days=300)).isoformat())
+    _finish(conn, "older")
+    _finish(conn, "gate")
+    prune(conn, now=NOW, retention_days=90)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["gate"]
+    assert reportlog.any_finished_round(conn)
