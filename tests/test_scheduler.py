@@ -1,9 +1,12 @@
 """Tests for the sweep scheduler: cron validation, the configured time zone, the master switch and the job options."""
 
+import threading
+from datetime import UTC, datetime
+
 import pytest
 
 from kubedelos.config import Settings
-from kubedelos.scheduler import Sweeper, cron_error
+from kubedelos.scheduler import ReportScheduler, Sweeper, cron_error, due_fire
 
 
 @pytest.fixture
@@ -65,3 +68,102 @@ def test_job_options(sweepers, tmp_path):
     sweeper.start()
     job = sweeper._scheduler.get_job("sweep")
     assert job.coalesce is True and job.max_instances == 1 and job.misfire_grace_time == 3600
+
+
+# APScheduler 3.x reads day-of-week 1 as Tuesday (0 is Monday), so "0 7 * * 1" fires on 2026-12-08.
+def test_due_fire_inside_grace():
+    now = datetime(2026, 12, 8, 7, 30, tzinfo=UTC)
+    assert due_fire("0 7 * * 1", "UTC", now) == datetime(2026, 12, 8, 7, 0, tzinfo=UTC)
+
+
+def test_due_fire_outside_grace_is_none():
+    assert due_fire("0 7 * * 1", "UTC", datetime(2026, 12, 8, 8, 1, tzinfo=UTC)) is None
+
+
+def test_due_fire_grace_is_half_open():
+    assert due_fire("0 7 * * 1", "UTC", datetime(2026, 12, 8, 8, 0, tzinfo=UTC)) is None
+    assert due_fire("0 7 * * 1", "UTC", datetime(2026, 12, 8, 7, 0, tzinfo=UTC)) is not None
+
+
+def test_due_fire_picks_the_newest_fire():
+    now = datetime(2026, 12, 8, 7, 40, tzinfo=UTC)
+    assert due_fire("*/10 * * * *", "UTC", now) == datetime(2026, 12, 8, 7, 40, tzinfo=UTC)
+
+
+def test_due_fire_in_the_zone():
+    # 07:00 in Vilnius (UTC+2 in December) is 05:00 UTC
+    now = datetime(2026, 12, 8, 5, 30, tzinfo=UTC)
+    fire = due_fire("0 7 * * 1", "Europe/Vilnius", now)
+    assert fire is not None and fire == datetime(2026, 12, 8, 5, 0, tzinfo=UTC)
+    assert fire.utcoffset().total_seconds() == 7200
+    assert due_fire("0 7 * * 1", "Europe/Vilnius", datetime(2026, 12, 8, 7, 30, tzinfo=UTC)) is None
+
+
+@pytest.fixture
+def reporters():
+    made: list[ReportScheduler] = []
+    yield made
+    for reporter in made:
+        reporter.stop()
+
+
+def _reporter(reporters, tmp_path, on_due, now, **kw):
+    settings = Settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache", **kw)
+    reporter = ReportScheduler(settings, on_due, clock=lambda: now)
+    reporters.append(reporter)
+    return reporter
+
+
+def test_report_scheduler_off_schedules_nothing(reporters, tmp_path):
+    calls = []
+    reporter = _reporter(reporters, tmp_path, calls.append, datetime(2026, 12, 8, 7, 20, tzinfo=UTC))
+    reporter.start()
+    assert reporter.next_run() is None and calls == []
+
+
+def test_report_scheduler_start_tick_recovers_a_missed_round(reporters, tmp_path):
+    got = []
+    done = threading.Event()
+
+    def on_due(fire):
+        got.append(fire)
+        done.set()
+
+    reporter = _reporter(reporters, tmp_path, on_due, datetime(2026, 12, 8, 7, 20, tzinfo=UTC), reports_mode="dry-run")
+    reporter.start()
+    assert done.wait(5)
+    assert got == [datetime(2026, 12, 8, 7, 0, tzinfo=UTC)]
+    assert reporter.next_run() is not None
+
+
+def test_report_scheduler_start_tick_does_nothing_outside_grace(reporters, tmp_path):
+    reporter = _reporter(
+        reporters,
+        tmp_path,
+        lambda fire: pytest.fail("no round is due"),
+        datetime(2026, 12, 8, 12, 0, tzinfo=UTC),
+        reports_mode="dry-run",
+    )
+    reporter.start()
+    reporter.stop()
+
+
+def test_overlapping_ticks_run_once(reporters, tmp_path):
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def on_due(fire):
+        calls.append(fire)
+        entered.set()
+        release.wait(5)
+
+    reporter = _reporter(reporters, tmp_path, on_due, datetime(2026, 12, 8, 7, 20, tzinfo=UTC), reports_mode="dry-run")
+    thread = threading.Thread(target=reporter._tick)
+    thread.start()
+    assert entered.wait(5)
+    reporter._tick()  # dropped at once: one is running
+    release.set()
+    thread.join(5)
+    assert len(calls) == 1
+    reporter._tick()  # the lock is free again
+    assert len(calls) == 2

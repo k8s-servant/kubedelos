@@ -5,10 +5,15 @@ runs it in the one scan slot. The job coalesces missed fires into one, never ove
 hour late when the process was busy or briefly stalled, so such a sweep is neither lost nor doubled. The job store is
 in memory, so a restarted process schedules from now: a pod that was down at the sweep time skips that day's sweep.
 ``cron_error`` checks the schedule up front, so ``serve`` can refuse a bad one with a message naming the setting to fix.
+
+``ReportScheduler`` is a second, independent scheduler for the owner report rounds. Unlike a sweep, a round must not be
+lost to a restart, so it also ticks once at start-up: ``due_fire`` finds the newest fire inside the grace window, and
+``run_round`` (idempotent per fire) resumes or skips it. A tick that arrives while a round runs is dropped.
 """
 
+import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -17,6 +22,7 @@ from apscheduler.triggers.cron import CronTrigger
 from kubedelos.config import Settings
 
 JOB_ID = "sweep"
+REPORT_JOB_ID = "reports"
 MISFIRE_GRACE_S = 3600
 
 
@@ -70,3 +76,65 @@ class Sweeper:
             return None
         job = self._scheduler.get_job(JOB_ID)
         return job.next_run_time if job is not None else None
+
+
+def due_fire(expr: str, timezone: str, now: datetime, grace_s: int = MISFIRE_GRACE_S) -> datetime | None:
+    """The newest cron fire time in ``(now - grace_s, now]`` (aware, in ``timezone``), or None when there is none."""
+    zone = ZoneInfo(timezone)
+    trigger = CronTrigger.from_crontab(expr, timezone=zone)
+    start = now.astimezone(zone) - timedelta(seconds=grace_s)
+    latest: datetime | None = None
+    fire = trigger.get_next_fire_time(None, start)
+    while fire is not None and fire <= now:
+        if fire > start:  # a fire exactly at the window's start is outside it
+            latest = fire
+        fire = trigger.get_next_fire_time(fire, fire)
+    return latest
+
+
+class ReportScheduler:
+    """Calls ``on_due(fire)`` for each owner report round that is due, on a background thread of its own."""
+
+    def __init__(self, settings: Settings, on_due: Callable[[datetime], None], clock: Callable[[], datetime]) -> None:
+        self._settings = settings
+        self._on_due = on_due
+        self._clock = clock
+        self._zone = ZoneInfo(settings.sweep_timezone)
+        self._scheduler = BackgroundScheduler(timezone=self._zone)
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        """Start the scheduler with the cron job and one start-up tick; with reports off, schedule nothing."""
+        if self._settings.reports_mode == "off" or self._scheduler.running:
+            return
+        self._scheduler.add_job(
+            self._tick,
+            CronTrigger.from_crontab(self._settings.reports_schedule, timezone=self._zone),
+            id=REPORT_JOB_ID,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=MISFIRE_GRACE_S,
+        )
+        self._scheduler.add_job(self._tick, id=f"{REPORT_JOB_ID}-start")  # no trigger: runs once, now (recovery)
+        self._scheduler.start()
+
+    def stop(self) -> None:
+        """Stop the scheduler without waiting for a round in progress."""
+        if self._scheduler.running:
+            self._scheduler.shutdown(wait=False)
+
+    def next_run(self) -> datetime | None:
+        """When the next round fires; None when reports are off or the scheduler stopped."""
+        if not self._scheduler.running:
+            return None
+        job = self._scheduler.get_job(REPORT_JOB_ID)
+        return job.next_run_time if job is not None else None
+
+    def _tick(self) -> None:
+        fire = due_fire(self._settings.reports_schedule, self._settings.sweep_timezone, self._clock())
+        if fire is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            self._on_due(fire)
+        finally:
+            self._lock.release()

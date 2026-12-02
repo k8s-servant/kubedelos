@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from kubedelos.analytics import ago, describe_pkg_types, describe_scope, is_stale
 from kubedelos.config import Settings
 from kubedelos.kube import client as kube_client
-from kubedelos.scheduler import Sweeper
+from kubedelos.scheduler import ReportScheduler, Sweeper
 from kubedelos.web.identity import identity
 from kubedelos.web.jobs import ScanRunner
 from kubedelos.web.pages import UnknownContext, open_db, plural, render, shown_context
@@ -210,6 +210,7 @@ def create_serve_app(
     runner: ScanRunner,
     worker: QueueWorker,
     sweeper: Sweeper,
+    reporter: ReportScheduler | None = None,
     clock: Callable[[], datetime] = _utcnow,
 ) -> FastAPI:
     """Build the UI of ``kubedelos serve``. Its one context is ``settings.cluster_name``; ``runner`` (built with
@@ -240,5 +241,6 @@ def create_serve_app(
     app.state.scans = runner
     app.state.worker = worker
     app.state.sweeper = sweeper
+    app.state.reporter = reporter
     install_serve(app, settings.allowed_hosts, guard)
     return app

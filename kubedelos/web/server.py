@@ -69,7 +69,7 @@ def url(host: str, port: int, token: str) -> str:
 def serve(app: FastAPI, sock: socket.socket) -> None:
     """Run ``app`` on ``sock`` until Ctrl-C (uvicorn handles the signal).
 
-    Then stop the app's sweeper, queue worker and scan runner, in that order, each if it has one.
+    Then stop the app's sweeper, report scheduler, queue worker and scan runner, in that order, each if it has one.
     """
     config = uvicorn.Config(app, workers=1, access_log=False, log_level="warning", lifespan="off")
     scans = getattr(app.state, "scans", None)
@@ -78,7 +78,7 @@ def serve(app: FastAPI, sock: socket.socket) -> None:
     try:
         uvicorn.Server(config).run(sockets=[sock])
     finally:
-        for part in ("sweeper", "worker"):
+        for part in ("sweeper", "reporter", "worker"):
             if (stoppable := getattr(app.state, part, None)) is not None:
                 stoppable.stop()
         if scans is not None:

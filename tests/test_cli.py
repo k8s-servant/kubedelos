@@ -456,6 +456,16 @@ def serve_env(fake_env, monkeypatch):
         def next_run(self):
             return datetime(2026, 11, 19, 3, 0, tzinfo=UTC) if self.enabled else None
 
+    class FakeReporter:
+        def __init__(self, settings, on_due, clock):
+            self.on_due, self.mode = on_due, settings.reports_mode
+
+        def start(self):
+            calls["started"].append("reporter")
+
+        def next_run(self):
+            return datetime(2026, 11, 23, 7, 0, tzinfo=UTC) if self.mode != "off" else None
+
     def fake_create_serve_app(settings, **kwargs):
         calls["app"] = kwargs
         return "the-app"
@@ -464,6 +474,7 @@ def serve_env(fake_env, monkeypatch):
     monkeypatch.setattr(server, "serve", fake_serve)
     monkeypatch.setattr(cli, "QueueWorker", FakeWorker)
     monkeypatch.setattr(cli, "Sweeper", FakeSweeper)
+    monkeypatch.setattr(cli, "ReportScheduler", FakeReporter)
     monkeypatch.setattr(cli, "create_serve_app", fake_create_serve_app)
     return calls
 
@@ -545,9 +556,10 @@ def test_serve_prints_address_and_next_sweep(serve_env):
     assert r.exit_code == 0, r.output
     assert "kubedelos serve for cluster my-cluster on http://0.0.0.0:9444\n" in r.stdout
     assert "next sweep: 2026-11-19T03:00:00+00:00\n" in r.stdout
-    assert serve_env["started"] == ["worker", "sweeper"]
+    assert serve_env["started"] == ["worker", "sweeper", "reporter"]
     assert serve_env["served"] == [("the-app", "sock")]
-    assert {"runner", "worker", "sweeper"} <= serve_env["app"].keys()
+    assert {"runner", "worker", "sweeper", "reporter"} <= serve_env["app"].keys()
+    assert "owner reports are off\n" in r.stdout
 
 
 def test_serve_brackets_an_ipv6_host_in_the_address(serve_env):
@@ -573,6 +585,61 @@ def test_serve_says_when_sweeps_are_off(serve_env, monkeypatch):
     r = CliRunner().invoke(app, ["serve"])
     assert r.exit_code == 0, r.output
     assert "sweeps are off\n" in r.stdout
+
+
+def test_serve_prints_reports_off(serve_env):
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert "owner reports are off\n" in r.stdout
+    assert r.stdout.index("next sweep") < r.stdout.index("owner reports are off")
+
+
+def test_serve_prints_the_next_owner_reports(serve_env, monkeypatch):
+    monkeypatch.setenv("KUBEDELOS_REPORTS_MODE", "dry-run")
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert "next owner reports: 2026-11-23T07:00:00+00:00\n" in r.stdout
+
+
+def test_serve_refuses_a_bad_reports_schedule(serve_env, monkeypatch):
+    monkeypatch.setenv("KUBEDELOS_REPORTS_MODE", "dry-run")
+    monkeypatch.setenv("KUBEDELOS_REPORTS_SCHEDULE", "61 * * * *")
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 2
+    assert "KUBEDELOS_REPORTS_SCHEDULE:" in r.output
+    assert serve_env["started"] == []
+
+
+def test_serve_ignores_a_bad_reports_schedule_when_reports_are_off(serve_env, monkeypatch):
+    monkeypatch.setenv("KUBEDELOS_REPORTS_SCHEDULE", "61 * * * *")
+    assert CliRunner().invoke(app, ["serve"]).exit_code == 0
+
+
+def test_serve_report_callback_runs_a_round_and_survives_failure(serve_env, monkeypatch, caplog):
+    from datetime import UTC, datetime
+
+    from kubedelos import cli
+
+    monkeypatch.setenv("KUBEDELOS_REPORTS_MODE", "dry-run")
+    seen = []
+    monkeypatch.setattr(cli.reports_round, "run_round", lambda conn, settings, **kw: seen.append((conn, kw)))
+    assert CliRunner().invoke(app, ["serve"]).exit_code == 0
+    reporter_cls_on_due = serve_env["app"]["reporter"].on_due
+    fire = datetime(2026, 11, 23, 7, 0, tzinfo=UTC)
+    reporter_cls_on_due(fire)
+    conn, kw = seen[0]
+    assert kw["fire"] == fire
+    with pytest.raises(Exception):  # noqa: B017 - the connection was closed
+        conn.execute("SELECT 1")
+
+    def boom(conn, settings, **kw):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(cli.reports_round, "run_round", boom)
+    with caplog.at_level("ERROR"):
+        reporter_cls_on_due(fire)
+    assert "owner reports: round failed (RuntimeError)" in caplog.text
+    assert "secret detail" not in caplog.text
 
 
 def test_serve_binds_public_by_default(serve_env):

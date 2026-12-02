@@ -149,7 +149,7 @@ def test_loopback_bind_unchanged():
         sock.close()
 
 
-def test_serve_stops_the_sweeper_then_the_worker_then_the_runner(monkeypatch):
+def test_serve_stops_the_sweeper_reporter_worker_then_the_runner(monkeypatch):
     events = []
 
     class FakeServer:
@@ -173,6 +173,7 @@ def test_serve_stops_the_sweeper_then_the_worker_then_the_runner(monkeypatch):
     monkeypatch.setattr(server.atexit, "register", lambda fn: None)
     monkeypatch.setattr(server.atexit, "unregister", lambda fn: None)
     app = FastAPI()
-    app.state.sweeper, app.state.worker, app.state.scans = Part("sweeper"), Part("worker"), Part("runner")
+    app.state.sweeper, app.state.reporter = Part("sweeper"), Part("reporter")
+    app.state.worker, app.state.scans = Part("worker"), Part("runner")
     server.serve(app, object())  # type: ignore[arg-type]
-    assert events == ["run", "sweeper", "worker", "runner"]
+    assert events == ["run", "sweeper", "reporter", "worker", "runner"]
