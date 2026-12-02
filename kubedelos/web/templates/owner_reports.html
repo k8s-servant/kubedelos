@@ -1,0 +1,93 @@
+{#- The owner emails preview: the emails a report round would send for a run, who cannot be mailed, and under serve the
+    mode and the last rounds. Read-only; only `kubedelos serve` sends. -#}
+{% extends "base.html" %}
+{% block title %}Owner emails · kubedelos{% endblock %}
+{% block run_line %}<div class="page-head"><h1>Owner emails</h1></div>{% endblock %}
+{% block content %}
+  <p class="hint"><a href="{{ link('/reports') }}">Reports</a></p>
+  {%- if not serving %}
+  <section class="notice">
+    <p>This is a preview. Owner reports are sent only by <code>kubedelos serve</code>; nothing is sent from here.</p>
+  </section>
+  {%- else %}
+  <section class="card report-card" aria-labelledby="owner-mode-title">
+    <h2 class="card-title" id="owner-mode-title">Sending</h2>
+    <p>Mode: <strong>{{ mode }}</strong>. Nothing is sent from this page.</p>
+    {%- if first_dry_run %}
+    <p>Next round: <strong>dry run</strong> (the first round after reports are turned on; only the admin summary is sent).</p>
+    {%- endif %}
+  </section>
+  {%- endif %}
+  {%- if not shown %}
+  <section class="notice">
+    <p>No scans of <strong>{{ context }}</strong> yet, so there is nothing to preview.</p>
+  </section>
+  {%- else %}
+  <section class="card report-card" aria-labelledby="owner-emails-title">
+    <h2 class="card-title" id="owner-emails-title">Emails for run {{ shown.number }}</h2>
+    {%- if planned %}
+    <div class="table-wrap">
+      <table class="report-table">
+        <thead><tr><th>Recipient</th><th>Kind</th><th>Namespaces</th><th class="num">Fixable</th><th>Would</th></tr></thead>
+        <tbody>
+          {%- for recipient, report, reason in planned %}
+          <tr>
+            <td><a href="{{ link('/reports/owners/email', run_id=shown.id, to=recipient.address) }}">{{ recipient.address }}</a></td>
+            <td>{{ recipient.kind }}</td>
+            <td>{{ recipient.namespaces | join(", ") }}</td>
+            <td class="num">{{ report.fixable }}</td>
+            <td>{% if reason %}skip: {{ reason }}{% else %}send{% endif %}</td>
+          </tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    {%- else %}
+    <p class="hint">No owner emails for this run.</p>
+    {%- endif %}
+  </section>
+  {%- if plan.unowned or plan.unusable or plan.outside %}
+  <section class="card report-card" aria-labelledby="owner-gaps-title">
+    <h2 class="card-title" id="owner-gaps-title">Not mailed</h2>
+    {%- if plan.unowned %}
+    <p>Namespaces with no owner to mail: {% for ns in plan.unowned %}<code>{{ ns }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {%- endif %}
+    {%- if plan.unusable %}
+    <p>Owner values that are not an address:</p>
+    <ul>{% for ns, value in plan.unusable %}<li><code>{{ ns }}</code>: <code>{{ value }}</code></li>{% endfor %}</ul>
+    {%- endif %}
+    {%- if plan.outside %}
+    <p>Addresses outside the allowed domains:</p>
+    <ul>{% for where, address in plan.outside %}<li><code>{{ where }}</code>: <code>{{ address }}</code></li>{% endfor %}</ul>
+    {%- endif %}
+  </section>
+  {%- endif %}
+  {%- endif %}
+  {%- if serving %}
+  <section class="card report-card" aria-labelledby="owner-rounds-title">
+    <h2 class="card-title" id="owner-rounds-title">Recent rounds</h2>
+    {%- if rounds %}
+    <div class="table-wrap">
+      <table class="report-table">
+        <thead><tr><th>Time</th><th>Mode</th><th class="num">Sent</th><th class="num">Dry run</th><th class="num">Skipped</th><th class="num">Failed</th></tr></thead>
+        <tbody>
+          {%- for r in rounds %}
+          <tr>
+            <td>{{ r.fire_time }}</td>
+            <td>{{ r.mode | replace("-", " ") }}</td>
+            <td class="num">{{ r.sent }}</td>
+            <td class="num">{{ r.dry_run }}</td>
+            <td class="num">{{ r.skipped }}</td>
+            <td class="num">{{ r.failed }}</td>
+          </tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">In a dry run round the admin summary counts as sent.</p>
+    {%- else %}
+    <p class="hint">No rounds yet.</p>
+    {%- endif %}
+  </section>
+  {%- endif %}
+{% endblock %}

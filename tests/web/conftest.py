@@ -146,6 +146,19 @@ class FakeSweeper:
         pass
 
 
+class FakeReporter:
+    """The report scheduler as the serve app sees it: the next fire time (None with reports off) and stop."""
+
+    def __init__(self) -> None:
+        self.next = None
+
+    def next_run(self) -> datetime | None:
+        return self.next
+
+    def stop(self) -> None:
+        pass
+
+
 @pytest.fixture
 def worker():
     return FakeWorker()

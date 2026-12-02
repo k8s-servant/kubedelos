@@ -96,6 +96,15 @@ def newest_run(conn: sqlite3.Connection, cluster: str, *, cluster_scope: bool) -
     return _build(conn, row) if row else None
 
 
+def newest_sweep_run(conn: sqlite3.Connection, cluster: str) -> Run | None:
+    """The cluster's newest result run started by the schedule (the sweep), whatever its scope; the owner reports read it."""
+    row = conn.execute(
+        f"{_RUN_SQL} WHERE cluster = ? AND trigger = 'schedule' AND status IN {_STATUS_SQL} ORDER BY id DESC LIMIT 1",
+        (cluster,),
+    ).fetchone()
+    return _build(conn, row) if row else None
+
+
 def run_by_number(conn: sqlite3.Connection, cluster: str, number: int) -> Run | None:
     """The result run with this number in the cluster, whatever its scope; None when there is none."""
     row = conn.execute(

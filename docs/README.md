@@ -15,6 +15,8 @@ Start with [Install](install.md), then read what fits how you run kubedelos. The
 - [Risk score](risk-score.md): how the fix-first order is worked out, and the CISA KEV and EPSS feeds behind it.
 - [Attack-surface facts](attack-surface.md): what each scan records about a workload's exposure, host access and RBAC
   rights, and what "unknown" means.
+- [Owner reports by email](owner-reports.md): the weekly to-do email to each namespace's owners, the first dry run, SMTP
+  and the preview.
 - [Ask your agent](mcp.md): `kubedelos mcp`, the read-only MCP server for Claude Code, VS Code Copilot and others.
 
 ## Running it in a cluster

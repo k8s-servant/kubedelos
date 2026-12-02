@@ -38,8 +38,8 @@ and over time:
   to disk or logs.
 
 kubedelos doesn't gate CI pipelines: Trivy already does that well. The in-cluster mode is installed with Helm and
-has scheduled scans and the same UI for each cluster; reports sent to each namespace's owners by email, Slack or Teams
-are next on the roadmap.
+has scheduled scans and the same UI for each cluster; it can email each namespace's owners a weekly list of what to fix
+([owner reports](docs/owner-reports.md)); Slack and Teams are next on the roadmap.
 
 ## Quickstart
 

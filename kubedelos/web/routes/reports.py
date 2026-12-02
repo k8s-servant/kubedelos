@@ -12,8 +12,6 @@ findings it leaves out, and the failed images. A print stylesheet drops the UI a
 The Reports page only holds GET forms that send what the two reports already take, so it can never drift from them.
 """
 
-import csv
-import io
 import json
 import re
 from collections.abc import Iterator
@@ -23,6 +21,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 from kubedelos.models import Severity
+from kubedelos.reports.csvfile import COLUMNS, csv_line
 from kubedelos.store import db
 from kubedelos.store.queries import (
     FindingFilter,
@@ -43,37 +42,10 @@ from kubedelos.web.routes.findings import view_filter
 router = APIRouter()
 
 CSV_SEVERITIES = ("CRITICAL", "HIGH")  # ticked on the Reports page's CSV form
-COLUMNS = (
-    "severity",
-    "cve",
-    "package",
-    "installed",
-    "fixed_in",
-    "class",
-    "image",
-    "namespaces",
-    "accepted",
-    "title",
-    "url",
-    "risk",
-)
 BATCH = 1000
 REPORT_FIXES = 50
 REPORT_FAILED = 100
-_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def safe_cell(value: object) -> str:
-    """``value`` as CSV cell text that no spreadsheet runs as a formula."""
-    text = "" if value is None else str(value)
-    return "'" + text if text.startswith(_FORMULA_START) else text
-
-
-def _line(cells: list[object]) -> str:
-    out = io.StringIO()
-    csv.writer(out).writerow([safe_cell(c) for c in cells])
-    return out.getvalue()
 
 
 def _cells(r) -> list[object]:
@@ -111,9 +83,9 @@ def findings_csv(
         conn = db.connect_readonly(path, check_same_thread=False)  # used by one stream, a batch at a time
         try:
             cursor = findings_export(conn, run.id, flt, today=today)
-            yield _line(list(COLUMNS))
+            yield csv_line(list(COLUMNS))
             while batch := cursor.fetchmany(BATCH):
-                yield "".join(_line(_cells(r)) for r in batch)
+                yield "".join(csv_line(_cells(r)) for r in batch)
         finally:
             conn.close()
 

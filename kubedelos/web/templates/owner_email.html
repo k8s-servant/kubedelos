@@ -1,0 +1,15 @@
+{#- One owner email as it would be sent: subject and text body, and a download of the whole message (.eml). -#}
+{% extends "base.html" %}
+{% block title %}Owner email · kubedelos{% endblock %}
+{% block run_line %}<div class="page-head"><h1>Owner email</h1></div>{% endblock %}
+{% block content %}
+  <p class="hint"><a href="{{ link('/reports/owners', run_id=shown.id) }}">Owner emails</a></p>
+  <section class="card report-card" aria-labelledby="owner-email-title">
+    <h2 class="card-title" id="owner-email-title">To {{ to }}</h2>
+    <p>Run {{ shown.number }} · {{ recipient.kind }}{% if reason %} · would be skipped: {{ reason }}{% endif %}</p>
+    <p><strong>Subject:</strong> {{ subject }}</p>
+    <pre class="owner-email-text">{{ text }}</pre>
+    <p><a class="btn" href="{{ link('/reports/owners/email.eml', run_id=shown.id, to=to) }}">Download .eml</a></p>
+    <p class="hint">The download holds the HTML version and the CSV too; open it in a mail client. Nothing is sent from here.</p>
+  </section>
+{% endblock %}

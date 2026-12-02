@@ -271,6 +271,32 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
         failures INTEGER NOT NULL
     );
     """,
+    # 17: the owner report log. A report_round is one scheduled fire (the fire time is its key, so a restart or a second
+    # pod resumes the round instead of mailing it twice); a report_send is one recipient's outcome in it. run_id names
+    # a scan_run without a foreign key: pruning a run must not fail on a log row, and the baseline lookup checks the run
+    # still exists. Rounds are pruned with the runs.
+    """
+    CREATE TABLE report_round (
+        fire_time TEXT PRIMARY KEY,
+        mode TEXT NOT NULL CHECK (mode IN ('send', 'dry-run')),
+        run_id INTEGER,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE report_send (
+        id INTEGER PRIMARY KEY,
+        fire_time TEXT NOT NULL REFERENCES report_round(fire_time) ON DELETE CASCADE,
+        recipient TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('owner', 'fallback', 'admin')),
+        run_id INTEGER,
+        status TEXT NOT NULL CHECK (status IN ('sent', 'dry-run', 'skipped', 'failed')),
+        reason TEXT,
+        error_class TEXT,
+        at TEXT NOT NULL
+    );
+    CREATE INDEX idx_report_send_round ON report_send(fire_time, recipient);
+    CREATE INDEX idx_report_send_recipient ON report_send(recipient, id);
+    """,
 ]
 
 

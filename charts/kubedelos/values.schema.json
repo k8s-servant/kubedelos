@@ -349,6 +349,85 @@
           }
         }
       }
+    },
+    "reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "dry-run",
+            "send"
+          ]
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "allowedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^,\\s]+$"
+          }
+        },
+        "uiUrl": {
+          "type": "string",
+          "pattern": "^(https?://.+)?$"
+        },
+        "fallbackRecipient": {
+          "type": "string"
+        },
+        "adminRecipient": {
+          "type": "string"
+        },
+        "skipEmpty": {
+          "type": "boolean"
+        },
+        "maxPerRound": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "smtp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "security": {
+              "enum": [
+                "starttls",
+                "tls",
+                "none"
+              ]
+            },
+            "username": {
+              "type": "string"
+            },
+            "fromAddress": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+            },
+            "passwordKey": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[-._a-zA-Z0-9]+$"
+            }
+          }
+        }
+      }
     }
   }
 }

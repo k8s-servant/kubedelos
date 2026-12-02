@@ -39,6 +39,13 @@ and open `http://localhost:8080`.
 | `retentionDays` | `180` | How long runs are kept; `0` keeps every run. |
 | `attackSurface.enabled` | `true` | Records exposure, host access and RBAC facts for the risk score (list calls only). |
 | `threatFeeds.enabled` | `false` | Downloads CISA KEV and EPSS once a day; needs egress to `www.cisa.gov` and `epss.empiricalsecurity.com`. |
+| `reports.mode` | `"off"` | `off`, `dry-run` or `send`: weekly owner reports by email (quote `"off"`). Needs `reports.smtp.host` and `fromAddress` to send. |
+| `reports.schedule` | `0 7 * * 1` | When reports go out, in `sweep.timezone`. |
+| `reports.allowedDomains`, `reports.uiUrl` | `[]`, `""` | Recipient domains (empty allows any) and the UI address used for links. |
+| `reports.fallbackRecipient`, `reports.adminRecipient` | `""` | Who gets unowned findings, and who gets each round's delivery summary. |
+| `reports.skipEmpty`, `reports.maxPerRound` | `true`, `200` | Skip owners with nothing to report; cap the emails per round. |
+| `reports.smtp.host`, `port`, `security`, `username`, `fromAddress` | `""`, `587`, `starttls`, `""`, `""` | The mail server; `security` is `starttls`, `tls` or `none` (none only without a username). |
+| `reports.smtp.existingSecret`, `passwordKey` | `""`, `password` | A Secret holding the SMTP password; required with a username. |
 | `readOnly` | `false` | Makes the UI view-only. |
 | `persistence.size` | `10Gi` | The volume for the SQLite database. |
 | `cloud.provider` | `none` | `azure`, `aws` or `gcp`: workload identity for ACR, ECR or Artifact Registry. |

@@ -41,3 +41,34 @@ data:
   {{- if .Values.registries.podPullSecrets }}
   KUBEDELOS_POD_PULL_SECRET_NAMESPACES: {{ .Values.registries.podPullSecretNamespaces | toJson | quote }}
   {{- end }}
+  {{- if ne .Values.reports.mode "off" }}
+  {{- $r := .Values.reports }}
+  {{- $s := $r.smtp }}
+  KUBEDELOS_REPORTS_MODE: {{ $r.mode | quote }}
+  KUBEDELOS_REPORTS_SCHEDULE: {{ $r.schedule | quote }}
+  KUBEDELOS_REPORTS_SKIP_EMPTY: {{ $r.skipEmpty | toString | quote }}
+  KUBEDELOS_REPORTS_MAX_PER_ROUND: {{ $r.maxPerRound | int64 | toString | quote }}
+  KUBEDELOS_SMTP_PORT: {{ $s.port | int64 | toString | quote }}
+  KUBEDELOS_SMTP_SECURITY: {{ $s.security | quote }}
+  {{- with $r.allowedDomains }}
+  KUBEDELOS_REPORTS_ALLOWED_DOMAINS: {{ join "," . | quote }}
+  {{- end }}
+  {{- with $r.uiUrl }}
+  KUBEDELOS_UI_URL: {{ . | quote }}
+  {{- end }}
+  {{- with $r.fallbackRecipient }}
+  KUBEDELOS_FALLBACK_RECIPIENT: {{ . | quote }}
+  {{- end }}
+  {{- with $r.adminRecipient }}
+  KUBEDELOS_ADMIN_RECIPIENT: {{ . | quote }}
+  {{- end }}
+  {{- with $s.host }}
+  KUBEDELOS_SMTP_HOST: {{ . | quote }}
+  {{- end }}
+  {{- with $s.username }}
+  KUBEDELOS_SMTP_USERNAME: {{ . | quote }}
+  {{- end }}
+  {{- with $s.fromAddress }}
+  KUBEDELOS_SMTP_FROM_ADDRESS: {{ . | quote }}
+  {{- end }}
+  {{- end }}

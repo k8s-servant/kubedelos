@@ -1,0 +1,20 @@
+{% if s.dry_run %}Dry run: this is what would have been sent.
+
+{% endif %}Owner report summary for {{ cluster }} (run #{{ s.run.number }}, {{ when }}).
+
+Namespaces (raw counts, accepted risks included):
+{% for ns in s.namespaces -%}
+- {{ ns.namespace }}: owner {{ ns.owner or 'none' }}, team {{ ns.team or 'none' }}, {{ ns.critical }} Critical, {{ ns.high }} High, {{ ns.fixable }} fixable
+{% endfor %}
+{% if s.plan.unowned %}Namespaces with no usable owner: {{ s.plan.unowned | join(', ') }}
+{% endif %}{% if s.plan.unusable %}Owner values that are not addresses:
+{% for ns, part in s.plan.unusable %}- {{ ns }}: {{ part }}
+{% endfor %}{% endif %}{% if s.plan.outside %}Addresses outside the allowed domains:
+{% for where, address in s.plan.outside %}- {{ where }}: {{ address }}
+{% endfor %}{% endif %}
+Emails this round:
+{% for o in s.outcomes -%}
+- {{ o.recipient }} ({{ o.kind }}): {{ o.status }}{% if o.reason %} ({{ o.reason }}){% endif %}, {{ o.fixable }} fixable
+{% else -%}
+- none
+{% endfor %}

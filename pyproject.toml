@@ -38,7 +38,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.17,<1", "pre-commit>=4,<5"]
+dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.17,<1", "pre-commit>=4,<5", "aiosmtpd>=1.4,<2", "trustme>=1.2,<2"]
 
 [project.urls]
 Homepage = "https://github.com/k8s-servant/kubedelos"
@@ -54,7 +54,7 @@ kubedelos = "kubedelos.cli:app"
 include = ["kubedelos*"]
 
 [tool.setuptools.package-data]
-kubedelos = ["web/templates/**/*", "web/static/**/*"]
+kubedelos = ["web/templates/**/*", "web/static/**/*", "reports/templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

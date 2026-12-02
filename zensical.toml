@@ -22,6 +22,7 @@ nav = [
     { "Risk score" = "risk-score.md" },
     { "Attack-surface facts" = "attack-surface.md" },
     { "Ask your agent" = "mcp.md" },
+    { "Owner reports by email" = "owner-reports.md" },
   ] },
   { "In a cluster" = [
     { "Running kubedelos in a cluster" = "in-cluster.md" },

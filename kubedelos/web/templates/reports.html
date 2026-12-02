@@ -76,4 +76,9 @@
     </form>
   </section>
 {% endif %}
+  <section class="card report-card" aria-labelledby="owner-emails-link-title">
+    <h2 class="card-title" id="owner-emails-link-title">Owner emails</h2>
+    <p class="hint">The emails a report round would send to namespace owners, each one viewable and downloadable. Nothing is sent from the UI.</p>
+    <p><a href="{{ link('/reports/owners') }}">Preview owner emails</a></p>
+  </section>
 {% endblock %}

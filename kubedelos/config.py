@@ -10,8 +10,10 @@ from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import platformdirs
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from kubedelos.reports.addresses import plausible
 
 APP_NAME = "kubedelos"
 PKG_TYPES = frozenset({"os", "library"})  # Trivy's --pkg-types values kubedelos supports
@@ -83,6 +85,24 @@ class Settings(BaseSettings):
     cloud_provider: Literal["azure", "aws", "gcp", "none"] = "none"
     cloud_identity: str | None = None
 
+    # Owner reports by email: ``off`` sends nothing, ``dry-run`` builds and records each report without sending it,
+    # ``send`` mails it. The schedule uses ``sweep_timezone``.
+    reports_mode: Literal["off", "dry-run", "send"] = "off"
+    reports_schedule: str = "0 7 * * 1"
+    reports_allowed_domains: Annotated[list[str], NoDecode] = []  # empty: any domain
+    ui_url: str | None = None  # the UI's public address, for links in a report
+    fallback_recipient: str | None = None  # gets the findings of workloads without a usable owner
+    admin_recipient: str | None = None  # gets the delivery summary of each round
+    reports_skip_empty: bool = True
+    reports_max_per_round: int = Field(default=200, ge=1, le=10000)
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_address: str | None = None
+    smtp_timeout_s: int = Field(default=30, ge=1, le=300)
+
     @field_validator("sweep_timezone")
     @classmethod
     def _known_time_zone(cls, value: str) -> str:
@@ -120,7 +140,9 @@ class Settings(BaseSettings):
             raise ValueError("KUBEDELOS_SECRETS_DIR must not contain a docker config file")
         return self
 
-    @field_validator("allowed_hosts", "docker_configs", "pod_pull_secret_namespaces", mode="before")
+    @field_validator(
+        "allowed_hosts", "docker_configs", "pod_pull_secret_namespaces", "reports_allowed_domains", mode="before"
+    )
     @classmethod
     def _split_list(cls, value: Any) -> Any:
         """Accept a JSON list or a comma-separated string (``a.example.com,b.example.com``, as a Helm chart sets it)."""
@@ -141,12 +163,77 @@ class Settings(BaseSettings):
         # A bare IPv6 literal (``::1``) has no port to drop; host_name would read it as an empty host.
         return [host.lower() if host.count(":") > 1 and "[" not in host else host_name(host) for host in hosts]
 
-    @field_validator("namespace_selector", "selector", mode="before")
+    @field_validator(
+        "namespace_selector",
+        "selector",
+        "ui_url",
+        "fallback_recipient",
+        "admin_recipient",
+        "smtp_host",
+        "smtp_username",
+        "smtp_from_address",
+        mode="before",
+    )
     @classmethod
     def _blank_selector_is_none(cls, value: Any) -> Any:
         if isinstance(value, str):
             return value.strip() or None
         return value
+
+    @field_validator("smtp_password", mode="before")
+    @classmethod
+    def _blank_password_is_none(cls, value: Any) -> Any:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("reports_allowed_domains")
+    @classmethod
+    def _normalise_report_domains(cls, value: list[str]) -> list[str]:
+        """Lowercase each domain and drop a leading ``@`` or ``.``, so ``@Example.com`` means ``example.com``."""
+        return [domain for item in value if (domain := item.strip().lower().lstrip("@.").strip())]
+
+    @field_validator("ui_url")
+    @classmethod
+    def _http_ui_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        scheme, sep, rest = value.partition("://")
+        if scheme.lower() not in {"http", "https"} or not sep or not rest.strip("/"):
+            raise ValueError("KUBEDELOS_UI_URL must be an http:// or https:// address")
+        if any(char.isspace() for char in value) or "@" in rest.split("/", 1)[0]:
+            raise ValueError("KUBEDELOS_UI_URL must not contain whitespace or credentials (user@host)")
+        return value.rstrip("/")
+
+    @field_validator("fallback_recipient", "admin_recipient", "smtp_from_address")
+    @classmethod
+    def _plausible_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not plausible(value):
+            raise ValueError("must be one plain email address")
+        return value.lower()
+
+    @model_validator(mode="after")
+    def _smtp_never_clear_with_a_login(self) -> Self:
+        if self.smtp_security == "none" and self.smtp_username:
+            raise ValueError(
+                "KUBEDELOS_SMTP_SECURITY: none is allowed only without a username, so a password never crosses in clear"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _send_mode_needs_a_password_with_a_username(self) -> Self:
+        if self.reports_mode == "send" and self.smtp_username and self.smtp_password is None:
+            raise ValueError("KUBEDELOS_SMTP_PASSWORD is required when KUBEDELOS_SMTP_USERNAME is set")
+        return self
+
+    @model_validator(mode="after")
+    def _send_mode_needs_a_server(self) -> Self:
+        if self.reports_mode == "send":
+            if not self.smtp_host:
+                raise ValueError("KUBEDELOS_SMTP_HOST is required when KUBEDELOS_REPORTS_MODE is send")
+            if not self.smtp_from_address:
+                raise ValueError("KUBEDELOS_SMTP_FROM_ADDRESS is required when KUBEDELOS_REPORTS_MODE is send")
+        return self
 
     @field_validator("exclude_images")
     @classmethod

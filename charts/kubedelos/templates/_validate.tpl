@@ -12,6 +12,26 @@ listed one by one, and an HTTPRoute needs a Gateway to attach to.
 {{- include "kubedelos.validateTrust" . -}}
 {{- include "kubedelos.validateExposure" . -}}
 {{- include "kubedelos.validateRegistries" . -}}
+{{- include "kubedelos.validateReports" . -}}
+{{- end -}}
+
+{{- define "kubedelos.validateReports" -}}
+{{- $r := .Values.reports -}}
+{{- $s := $r.smtp -}}
+{{- if ne $r.mode "off" -}}
+{{- if and (eq $r.mode "send") (empty $s.host) -}}
+{{- fail "reports.mode send needs reports.smtp.host" -}}
+{{- end -}}
+{{- if and (eq $r.mode "send") (empty $s.fromAddress) -}}
+{{- fail "reports.mode send needs reports.smtp.fromAddress" -}}
+{{- end -}}
+{{- if and $s.username (empty $s.existingSecret) -}}
+{{- fail "reports.smtp.username needs reports.smtp.existingSecret, a Secret holding the SMTP password" -}}
+{{- end -}}
+{{- if and (eq $s.security "none") $s.username -}}
+{{- fail "reports.smtp.security none is allowed only without reports.smtp.username, so a password never crosses in clear" -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "kubedelos.validateRegistries" -}}

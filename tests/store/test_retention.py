@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from kubedelos.models import Finding, ImageRef, ImageResult, InventoryItem, Severity, Workload
-from kubedelos.store import queue
+from kubedelos.store import queue, reportlog
 from kubedelos.store.db import connect
 from kubedelos.store.repo import Repo
 from kubedelos.store.retention import prune
@@ -159,3 +159,63 @@ def test_acceptances_are_untouched(conn):
     conn.commit()
     prune(conn, now=NOW, retention_days=90)
     assert _count(conn, "acceptance") == 1
+
+
+def _round(conn, fire_time, started_at, run_id=None):
+    conn.execute(
+        "INSERT INTO report_round (fire_time, mode, started_at) VALUES (?, 'send', ?)", (fire_time, started_at)
+    )
+    conn.execute(
+        "INSERT INTO report_send (fire_time, recipient, kind, run_id, status, at)"
+        " VALUES (?, 'a@example.com', 'owner', ?, 'sent', ?)",
+        (fire_time, run_id, started_at),
+    )
+    conn.commit()
+
+
+def test_prune_drops_old_report_rounds_and_keeps_recent(conn):
+    _round(conn, "old", (NOW - timedelta(days=200)).isoformat())
+    _round(conn, "new", (NOW - timedelta(days=1)).isoformat())
+    prune(conn, now=NOW, retention_days=90)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["new"]
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_send")] == ["new"]
+
+
+def test_prune_keeps_report_rounds_when_retention_is_off(conn):
+    _round(conn, "old", (NOW - timedelta(days=200)).isoformat())
+    prune(conn, now=NOW, retention_days=0)
+    assert _count(conn, "report_round") == 1
+    assert _count(conn, "report_send") == 1
+
+
+def test_prune_runs_with_report_rows_succeeds(conn):
+    old = _run(conn, 200)
+    _run(conn, 1)
+    _round(conn, "r", (NOW - timedelta(days=1)).isoformat(), run_id=old)
+    assert prune(conn, now=NOW, retention_days=90) == [old]
+    assert _count(conn, "report_send") == 1
+
+
+def _finish(conn, fire_time, run_id=1):
+    conn.execute(
+        "UPDATE report_round SET finished_at = started_at, run_id = ? WHERE fire_time = ?", (run_id, fire_time)
+    )
+    conn.commit()
+
+
+def test_short_retention_keeps_report_rounds_under_35_days(conn):
+    _round(conn, "week", (NOW - timedelta(days=7)).isoformat())
+    _round(conn, "forty", (NOW - timedelta(days=40)).isoformat())
+    prune(conn, now=NOW, retention_days=5)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["week"]
+
+
+def test_newest_round_that_opens_the_gate_is_kept_however_old(conn):
+    _round(conn, "older", (NOW - timedelta(days=500)).isoformat())
+    _round(conn, "gate", (NOW - timedelta(days=400)).isoformat())
+    _round(conn, "unfinished", (NOW - timedelta(days=300)).isoformat())
+    _finish(conn, "older")
+    _finish(conn, "gate")
+    prune(conn, now=NOW, retention_days=90)
+    assert [r[0] for r in conn.execute("SELECT fire_time FROM report_round")] == ["gate"]
+    assert reportlog.any_finished_round(conn)

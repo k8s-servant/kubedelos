@@ -35,6 +35,25 @@ attackSurface:
 threatFeeds:
   enabled: false
 
+# Weekly owner reports by email; see docs/owner-reports.md. The first round after turning them on is a dry run.
+reports:
+  mode: "off" # off | dry-run | send; quoted, since a bare off is a YAML boolean
+  schedule: "0 7 * * 1" # in sweep.timezone
+  allowedDomains: [] # empty allows any address
+  uiUrl: "" # the address owners open, for links
+  fallbackRecipient: ""
+  adminRecipient: ""
+  skipEmpty: true
+  maxPerRound: 200
+  smtp:
+    host: ""
+    port: 587
+    security: starttls # starttls | tls | none (none only without a username)
+    username: ""
+    fromAddress: ""
+    existingSecret: "" # a Secret holding the SMTP password; never a plain value here
+    passwordKey: password
+
 readOnly: false # true makes the UI view-only
 auth:
   trustProxyHeaders: false # read the user's name from identityHeader; only behind a sign-in proxy

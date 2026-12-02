@@ -41,3 +41,14 @@ registries:
   dockerConfigSecrets: [registry-a, registry-b]
   podPullSecrets: true
   podPullSecretNamespaces: [web, jobs]
+reports:
+  mode: send
+  allowedDomains: [example.com]
+  uiUrl: https://kubedelos.example.com
+  fallbackRecipient: security@example.com
+  adminRecipient: admin@example.com
+  smtp:
+    host: smtp.example.com
+    username: mailer
+    fromAddress: kubedelos@example.com
+    existingSecret: smtp-credentials

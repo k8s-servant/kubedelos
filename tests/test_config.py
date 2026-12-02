@@ -96,7 +96,8 @@ def test_no_setting_is_named_like_a_secret():
     # The Settings page lists every field; a credential must never become one.
     # secrets_dir is only the path of a directory and pod_pull_secret_namespaces a list of namespace names, not values.
     names = [name for name in Settings.model_fields if re.search(r"token|password|secret|key|credential", name)]
-    assert names == ["secrets_dir", "pod_pull_secret_namespaces"]
+    # smtp_password is the one credential, a SecretStr the Settings page shows only as "set (hidden)".
+    assert names == ["secrets_dir", "pod_pull_secret_namespaces", "smtp_password"]
 
 
 def test_scope_ignores_repeated_values():
@@ -270,3 +271,71 @@ def test_threat_feeds_setting_defaults_on_and_reads_env(monkeypatch):
     assert Settings().threat_feeds is True
     monkeypatch.setenv("KUBEDELOS_THREAT_FEEDS", "false")
     assert Settings().threat_feeds is False
+
+
+def test_reports_defaults():
+    s = Settings()
+    assert (s.reports_mode, s.reports_schedule, s.reports_max_per_round, s.smtp_port, s.smtp_security) == (
+        "off",
+        "0 7 * * 1",
+        200,
+        587,
+        "starttls",
+    )
+
+
+def test_smtp_none_with_username_refused():
+    with pytest.raises(ValidationError, match="KUBEDELOS_SMTP_SECURITY"):
+        Settings(smtp_security="none", smtp_username="mailer")
+
+
+def test_send_mode_needs_host_and_from():
+    with pytest.raises(ValidationError, match="KUBEDELOS_SMTP_HOST"):
+        Settings(reports_mode="send", smtp_from_address="kubedelos@example.com")
+    with pytest.raises(ValidationError, match="KUBEDELOS_SMTP_FROM_ADDRESS"):
+        Settings(reports_mode="send", smtp_host="smtp.example.com")
+
+
+def test_bad_recipient_names_the_setting():
+    with pytest.raises(ValidationError, match="fallback_recipient"):
+        Settings(fallback_recipient="not an address")
+
+
+def test_blank_recipients_are_none_and_addresses_lowercased(monkeypatch):
+    monkeypatch.setenv("KUBEDELOS_ADMIN_RECIPIENT", "")
+    monkeypatch.setenv("KUBEDELOS_FALLBACK_RECIPIENT", "Ops@Example.com")
+    monkeypatch.setenv("KUBEDELOS_REPORTS_ALLOWED_DOMAINS", "Example.com, @corp.example.com")
+    s = Settings()
+    assert s.admin_recipient is None and s.fallback_recipient == "ops@example.com"
+    assert s.reports_allowed_domains == ["example.com", "corp.example.com"]
+
+
+def test_ui_url_must_be_http():
+    with pytest.raises(ValidationError):
+        Settings(ui_url="javascript:alert(1)")
+    assert Settings(ui_url="https://kubedelos.example.com/").ui_url == "https://kubedelos.example.com"
+
+
+def test_blank_optional_strings_are_none(monkeypatch):
+    monkeypatch.setenv("KUBEDELOS_SMTP_HOST", " ")
+    monkeypatch.setenv("KUBEDELOS_SMTP_PASSWORD", "")
+    monkeypatch.setenv("KUBEDELOS_UI_URL", "")
+    s = Settings()
+    assert s.smtp_host is None and s.smtp_password is None and s.ui_url is None
+
+
+def test_smtp_username_without_password_refused_when_sending():
+    with pytest.raises(ValidationError, match="KUBEDELOS_SMTP_PASSWORD"):
+        Settings(
+            reports_mode="send", smtp_host="smtp.example.com", smtp_from_address="r@example.com", smtp_username="mailer"
+        )
+    Settings(reports_mode="dry-run", smtp_username="mailer")
+    Settings(reports_mode="off", smtp_username="mailer")
+
+
+@pytest.mark.parametrize(
+    "url", ["https://user:pw@kubedelos.example.com", "https://kubedelos.example.com/a b", "https://x.example.com/\nx"]
+)
+def test_ui_url_refuses_userinfo_and_whitespace(url):
+    with pytest.raises(ValidationError, match="KUBEDELOS_UI_URL"):
+        Settings(ui_url=url)

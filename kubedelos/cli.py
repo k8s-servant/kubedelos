@@ -30,9 +30,11 @@ from kubedelos.hints import login_hint
 from kubedelos.kube import client as kube_client
 from kubedelos.kube.inventory import parse_user_ref
 from kubedelos.models import InventoryItem, registry_host
+from kubedelos.notify import smtp
 from kubedelos.registry import dockerconfig
 from kubedelos.registry.access import RegistryAccess
-from kubedelos.scheduler import Sweeper, cron_error
+from kubedelos.reports import round as reports_round
+from kubedelos.scheduler import ReportScheduler, Sweeper, cron_error
 from kubedelos.store import queue, retention, runlock
 from kubedelos.store.clusters import merge_contexts
 from kubedelos.store.db import connect
@@ -400,6 +402,11 @@ def serve(
     if problem := cron_error(settings.sweep_schedule, settings.sweep_timezone):
         typer.echo(f"error: {problem}", err=True)
         raise typer.Exit(2)
+    if settings.reports_mode != "off" and (
+        problem := cron_error(settings.reports_schedule, settings.sweep_timezone, "KUBEDELOS_REPORTS_SCHEDULE")
+    ):
+        typer.echo(f"error: {problem}", err=True)
+        raise typer.Exit(2)
     try:
         with runlock.hold_serve(settings.data_dir):
             _serve(settings, host, port)
@@ -439,7 +446,22 @@ def _serve(settings: Settings, host: str, port: int) -> None:
     runner = ScanRunner(settings, name, fixed_cluster=True)
     worker = QueueWorker(settings, runner, clock=clock)
     sweeper = Sweeper(settings, worker.enqueue_sweep)
-    web_app = create_serve_app(settings, runner=runner, worker=worker, sweeper=sweeper, clock=clock)
+
+    def run_report_round(fire: datetime) -> None:
+        conn = None
+        try:
+            conn = connect(settings.db_path)
+            reports_round.run_round(
+                conn, settings, fire=fire, open_sender=lambda: smtp.from_settings(settings), now=clock
+            )
+        except Exception as exc:
+            logging.getLogger("kubedelos.reports").error("owner reports: round failed (%s)", type(exc).__name__)
+        finally:
+            if conn is not None:
+                conn.close()
+
+    reporter = ReportScheduler(settings, run_report_round, clock)
+    web_app = create_serve_app(settings, runner=runner, worker=worker, sweeper=sweeper, reporter=reporter, clock=clock)
     shown = f"[{host}]" if ":" in host else host
     typer.echo(f"kubedelos serve for cluster {_one_line(name)} on http://{shown}:{port}")
     # Start the threads last, so a failure building the app leaves nothing running that could start a scan.
@@ -447,5 +469,8 @@ def _serve(settings: Settings, host: str, port: int) -> None:
     sweeper.start()
     next_sweep = sweeper.next_run()
     typer.echo(f"next sweep: {next_sweep.isoformat()}" if next_sweep else "sweeps are off")
+    reporter.start()
+    next_reports = reporter.next_run()
+    typer.echo(f"next owner reports: {next_reports.isoformat()}" if next_reports else "owner reports are off")
     typer.echo("Press Ctrl-C to stop.")
     server.serve(web_app, sock)

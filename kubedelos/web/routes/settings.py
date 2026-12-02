@@ -28,6 +28,7 @@ from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from kubedelos.config import Settings, setting_sources
@@ -143,6 +144,8 @@ def shown_value(field: str, value: object) -> str:
         return "true" if value else "false"  # as KUBEDELOS_* takes it
     if isinstance(value, list | tuple):
         return ", ".join(str(v) for v in value) if value else EMPTY_LISTS.get(field, "none")
+    if isinstance(value, SecretStr):
+        return "set (hidden)"
     if value is None:
         return f"not set: {FALLBACKS[field]}" if field in FALLBACKS else "not set"
     return str(value)

@@ -7,6 +7,9 @@ clusters), names the unit's CVE, and its package and image repository, when set,
 only when every namespace its image runs in is covered: a finding accepted in ``web`` still matters in ``api``, and an
 image with no workload is covered only by an entry with no namespace.
 
+An owner report judges by its recipient's namespaces only (``SCOPED_ACCEPTED_CTES``): a finding accepted in every one
+of *their* namespaces leaves their report, whatever other owners' namespaces hold.
+
 ``ACCEPTED_CTES`` reads the run's finding rows by (image row, CVE) through ``idx_finding_unit``, one lookup per image
 and active entry, so it costs next to nothing when there are no entries.
 """
@@ -19,7 +22,8 @@ from typing import Literal
 
 # ``WITH ...`` items that end in ``accepted``: the run's accepted unit keys (ref, vuln_id, pkg_name, installed_version).
 # Parameters ``:run`` and ``:today`` (an ISO date). The run row names the cluster. Prefix with ``WITH`` or a comma.
-ACCEPTED_CTES = """
+# ``{ns_scope}`` narrows the namespaces an image is judged in; see ``ACCEPTED_CTES`` and ``SCOPED_ACCEPTED_CTES``.
+_ACCEPTED_TEMPLATE = """
 acc_active AS MATERIALIZED (
   SELECT a.vuln_id, a.namespace, a.repo, a.pkg_name FROM acceptance a
   WHERE a.revoked_at IS NULL AND a.expires_at >= :today
@@ -31,7 +35,7 @@ acc_cand AS MATERIALIZED (
   WHERE r.run_id = :run AND (e.pkg_name IS NULL OR e.pkg_name = f.pkg_name) AND (e.repo IS NULL OR e.repo = r.repo)),
 acc_ns AS MATERIALIZED (
   SELECT DISTINCT r.ref, w.namespace FROM image_result r JOIN workload w ON w.image_result_id = r.id
-  WHERE r.run_id = :run AND r.ref IN (SELECT ref FROM acc_cand)),
+  WHERE r.run_id = :run AND r.ref IN (SELECT ref FROM acc_cand){ns_scope}),
 accepted AS MATERIALIZED (
   SELECT DISTINCT c.ref, c.vuln_id, c.pkg_name, c.installed_version FROM acc_cand c
   WHERE c.e_ns IS NULL OR (
@@ -40,6 +44,15 @@ accepted AS MATERIALIZED (
       SELECT 1 FROM acc_cand c2 WHERE c2.ref = c.ref AND c2.vuln_id = c.vuln_id AND c2.pkg_name IS c.pkg_name
         AND c2.installed_version IS c.installed_version AND c2.e_ns = n.namespace))))
 """
+_NS_SCOPE = " AND w.namespace IN (SELECT value FROM json_each(:nss))"
+
+# Every namespace the image runs in counts: what the UI's work lists leave out.
+ACCEPTED_CTES = _ACCEPTED_TEMPLATE.format(ns_scope="")
+
+# Only the namespaces in ``:nss`` (a JSON array) count, so a unit is accepted when it is accepted for every one of
+# *those* namespaces its image runs in, whatever holds elsewhere: an owner report judges by its recipient's namespaces.
+# An image that runs in none of them is accepted only by an entry with no namespace.
+SCOPED_ACCEPTED_CTES = _ACCEPTED_TEMPLATE.format(ns_scope=_NS_SCOPE)
 
 # "Covers N": the accepted units of the run each listed active entry matches, so it counts exactly what the entry takes
 # off the work lists (alone or together with other entries). An inactive entry covers nothing.
