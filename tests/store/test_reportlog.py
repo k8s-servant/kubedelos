@@ -133,3 +133,14 @@ def test_a_finished_round_without_a_run_does_not_count(conn):
     reportlog.start_round(conn, FIRE, "dry-run", None, NOW)
     reportlog.finish_round(conn, FIRE, NOW)
     assert reportlog.any_finished_round(conn) is False
+
+
+@pytest.mark.parametrize(
+    ("status", "counts"), [("sent", True), ("dry-run", True), ("failed", False), ("skipped", False)]
+)
+def test_a_round_whose_admin_summary_did_not_go_out_does_not_count(conn, status, counts):
+    reportlog.start_round(conn, FIRE, "dry-run", 1, NOW)
+    reportlog.record(conn, FIRE, "a@example.com", "owner", 1, "dry-run", now=NOW)
+    reportlog.record(conn, FIRE, "ops@example.com", "admin", 1, status, now=NOW)
+    reportlog.finish_round(conn, FIRE, NOW)
+    assert reportlog.any_finished_round(conn) is counts

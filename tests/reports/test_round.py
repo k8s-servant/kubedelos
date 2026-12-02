@@ -13,7 +13,7 @@ from aiosmtpd.controller import Controller
 
 from kubedelos.config import Settings
 from kubedelos.notify.smtp import SmtpSender, from_settings
-from kubedelos.reports.round import preview, run_round
+from kubedelos.reports.round import _masked, preview, run_round
 from kubedelos.store import reportlog
 from kubedelos.store.queries import newest_sweep_run
 from tests.reports.conftest import SeedImage, seed_run
@@ -25,11 +25,12 @@ NO_FIX = [("CVE-2026-0002", "HIGH", "zlib", "1.2", None)]
 
 
 class FakeSender:
-    def __init__(self, fail_for=(), raise_on_first=None):
+    def __init__(self, fail_for=(), raise_on_first=None, raise_from=None):
         self.sent = []
         self.calls = 0
         self.fail_for = set(fail_for)
         self.raise_on_first = raise_on_first
+        self.raise_from = raise_from  # (call number, exception): raise it on that call and every later one
 
     def __enter__(self):
         return self
@@ -41,6 +42,8 @@ class FakeSender:
         self.calls += 1
         if self.raise_on_first is not None:
             raise self.raise_on_first
+        if self.raise_from is not None and self.calls >= self.raise_from[0]:
+            raise self.raise_from[1]
         if message["To"] in self.fail_for:
             raise smtplib.SMTPRecipientsRefused({message["To"]: (550, b"no such user, login s3cret-pass")})
         self.sent.append(message)
@@ -408,3 +411,77 @@ def test_unreachable_server_stops_the_round(conn, repo, tmp_path, monkeypatch):
         "ops@example.com": ("failed", "ConnectionRefusedError"),
     }
     assert len(opens) == 1 and len(connects) == 1
+
+
+NEXT = FIRE + timedelta(days=7)
+
+
+def test_failed_dry_run_summary_keeps_the_gate_shut(conn, repo, tmp_path):
+    _seed(repo)
+    first = _run(conn, _settings(tmp_path), Opener(error=ConnectionRefusedError("refused")))
+    assert first.mode == "dry-run" and _rows(conn)["ops@example.com"]["status"] == "failed"
+    opener = Opener()
+    assert _run(conn, _settings(tmp_path), opener, fire=NEXT).mode == "dry-run"
+    assert [m["To"] for m in opener.sender.sent] == ["ops@example.com"]
+
+
+def test_admin_outside_allowed_domains_is_skipped_and_keeps_the_gate_shut(conn, repo, tmp_path):
+    _seed(repo)
+    settings = _settings(tmp_path, admin_recipient="ops@other.example.org", reports_allowed_domains=["example.com"])
+    opener = Opener()
+    _run(conn, settings, opener)
+    row = _rows(conn)["ops@other.example.org"]
+    assert (row["kind"], row["status"], row["reason"]) == ("admin", "skipped", "outside allowed domains")
+    assert opener.sender.sent == []
+    assert _run(conn, settings, opener, fire=NEXT).mode == "dry-run" and opener.sender.sent == []
+
+
+def test_delivered_dry_run_summary_opens_the_gate(conn, repo, tmp_path):
+    _seed(repo)
+    opener = Opener()
+    assert _run(conn, _settings(tmp_path), opener).mode == "dry-run"
+    assert _run(conn, _settings(tmp_path), opener, fire=NEXT).mode == "send"
+
+
+def test_no_admin_configured_still_opens_the_gate(conn, repo, tmp_path):
+    _seed(repo)
+    opener = Opener()
+    assert _run(conn, _settings(tmp_path, admin_recipient=None), opener).mode == "dry-run"
+    assert _run(conn, _settings(tmp_path, admin_recipient=None), opener, fire=NEXT).mode == "send"
+
+
+def test_masked_address():
+    assert _masked("alice@example.com") == "a***@example.com"
+    assert _masked("not-an-address") == "***"
+
+
+def _five_owners(repo):
+    return seed_run(
+        repo,
+        images=[SeedImage(f"registry.example.com/{n}:1", {f"ns-{n}": f"{n}@example.com"}, FIXABLE) for n in "abcde"],
+    )
+
+
+def test_three_dropped_connections_in_a_row_stop_the_round(conn, repo, tmp_path):
+    _five_owners(repo)
+    _finished_round(conn)
+    sender = FakeSender(raise_from=(2, ConnectionRefusedError("refused")))
+    _run(conn, _settings(tmp_path), Opener(sender))
+    rows = _rows(conn)
+    assert {a: (r["status"], r["error_class"]) for a, r in rows.items()} == {
+        "a@example.com": ("sent", None),
+        "b@example.com": ("failed", "ConnectionRefusedError"),
+        "c@example.com": ("failed", "ConnectionRefusedError"),
+        "d@example.com": ("failed", "ConnectionRefusedError"),
+        "e@example.com": ("failed", "ConnectionRefusedError"),
+        "ops@example.com": ("failed", "ConnectionRefusedError"),
+    }
+    assert sender.calls == 4
+
+
+def test_refused_recipients_do_not_stop_the_round(conn, repo, tmp_path):
+    _five_owners(repo)
+    _finished_round(conn)
+    sender = FakeSender(fail_for={"a@example.com", "b@example.com", "c@example.com"})
+    _run(conn, _settings(tmp_path), Opener(sender))
+    assert [m["To"] for m in sender.sent] == ["d@example.com", "e@example.com", "ops@example.com"]

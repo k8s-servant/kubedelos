@@ -65,8 +65,18 @@ def finish_round(conn: sqlite3.Connection, fire_time: str, now: datetime) -> Non
 
 
 def any_finished_round(conn: sqlite3.Connection) -> bool:
-    """Whether a round on a run has finished; a round without a run showed nobody the dry run, so it does not count."""
-    row = conn.execute("SELECT 1 FROM report_round WHERE finished_at IS NOT NULL AND run_id IS NOT NULL LIMIT 1")
+    """Whether a round that someone could have seen has finished: it ran on a run, and its admin summary (when it had
+    one) was not failed or skipped. Otherwise nobody saw the dry run's list, so the next round must be a dry run too.
+    """
+    row = conn.execute(
+        """
+        SELECT 1 FROM report_round r
+        WHERE r.finished_at IS NOT NULL AND r.run_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM report_send s WHERE s.fire_time = r.fire_time AND s.kind = 'admin'
+                            AND s.status IN ('failed', 'skipped'))
+        LIMIT 1
+        """
+    )
     return row.fetchone() is not None
 
 

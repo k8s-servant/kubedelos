@@ -11,8 +11,9 @@ as a round would use, from the same code, and writes nothing.
 The sender is opened (and connects) only when something is sent, once per round. A failure that is about the
 connection or the login (``CONNECTION_ERRORS``, or failing to open the sender) stops sending for the rest of the round,
 since retrying a login per recipient could lock the account; any other failure is that recipient's and the round goes
-on. Only an exception's class name is stored or logged, never its message, which can echo addresses or credentials.
-Logs name a recipient only in a masked form (``a***@example.com``); the full address is kept in ``report_send`` alone.
+on, though three lost connections in a row stop it too. Only an exception's class name is stored or logged, never its
+message, which can echo addresses or credentials. Logs name a recipient only in a masked form (``a***@example.com``);
+the full address is kept in ``report_send`` alone.
 """
 
 import contextlib
@@ -41,13 +42,15 @@ log = logging.getLogger("kubedelos.reports")
 
 NOTHING_FIXABLE = "nothing fixable"
 LIMIT = "limit"
+OUTSIDE = "outside allowed domains"
+DROPS_TO_STOP = 3  # consecutive dropped or refused connections that stop the round
 CONNECTION_ERRORS = (smtplib.SMTPAuthenticationError, SmtpSecurityError, ssl.SSLError, smtplib.SMTPNotSupportedError)
 
 
 def _masked(address: str) -> str:
     """The address for a log line: the local part's first character and the domain."""
-    local, _, domain = address.rpartition("@")
-    return f"{local[:1]}***@{domain}"
+    local, at, domain = address.rpartition("@")
+    return f"{local[:1]}***@{domain}" if at else "***"
 
 
 @dataclass(frozen=True)
@@ -115,6 +118,7 @@ class _Round:
         self._stack, self._open, self._now = stack, open_sender, now
         self._sender: Sender | None = None
         self.stopped: str | None = None  # the class of the connection failure that stopped sending
+        self._drops = 0  # dropped or refused connections in a row
         self.outcomes: list[Outcome] = []
 
     def record(
@@ -157,11 +161,25 @@ class _Round:
             except Exception as exc:  # one recipient's failure, the round goes on
                 log.warning("owner reports: %s report to %s failed: %s", kind, _masked(address), type(exc).__name__)
                 self.record(address, kind, "failed", error=type(exc).__name__, fixable=fixable)
+                self._drops = self._drops + 1 if _dropped(exc) else 0
+                if self._drops >= DROPS_TO_STOP:
+                    self.stopped = type(exc).__name__
+                    log.warning(
+                        "owner reports: sending stopped after %d lost connections: %s", self._drops, self.stopped
+                    )
                 return
             else:
+                self._drops = 0
                 self.record(address, kind, "sent", fixable=fixable)
                 return
         self.record(address, kind, "failed", error=self.stopped, fixable=fixable)
+
+
+def _dropped(exc: Exception) -> bool:
+    """A lost or refused connection, not the server's answer about one recipient (SMTPException is an OSError too)."""
+    return isinstance(exc, smtplib.SMTPServerDisconnected) or (
+        isinstance(exc, OSError) and not isinstance(exc, smtplib.SMTPException)
+    )
 
 
 def run_round(
@@ -264,6 +282,7 @@ def _admin(
         return
     if not domain_allowed(address, settings.reports_allowed_domains):
         log.warning("owner reports: admin_recipient is outside the allowed domains, no summary sent")
+        state.record(address, "admin", "skipped", reason=OUTSIDE)  # keeps the first-round gate shut
         return
     if mode == "dry-run" and settings.reports_mode == "dry-run":
         log.info("owner reports (dry run): admin summary to %s", _masked(address))
