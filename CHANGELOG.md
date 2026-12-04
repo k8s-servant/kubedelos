@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/k8s-servant/kubedelos/compare/v0.8.0...v0.8.1) (2026-12-04)
+
+
+### Build
+
+* **deps:** bump zensical from 0.1.3 to 0.1.4 in /requirements in the image group ([#130](https://github.com/k8s-servant/kubedelos/issues/130)) ([534923f](https://github.com/k8s-servant/kubedelos/commit/534923f0a82fb33bfcafafd5003174d78c5534e3))
+
 ## [0.8.0](https://github.com/k8s-servant/kubedelos/compare/v0.7.1...v0.8.0) (2026-12-04)
 
 
