@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/k8s-servant/kubedelos/compare/v0.7.1...v0.8.0) (2026-12-04)
+
+
+### Features
+
+* colour each severity column on the namespaces page ([#125](https://github.com/k8s-servant/kubedelos/issues/125)) ([cd4e3aa](https://github.com/k8s-servant/kubedelos/commit/cd4e3aaee81cac87aeb08c7ef4ac838d2c1a6a15))
+
+
+### Build
+
+* **deps:** bump the image group in /requirements with 4 updates ([#122](https://github.com/k8s-servant/kubedelos/issues/122)) ([1c9540c](https://github.com/k8s-servant/kubedelos/commit/1c9540c8977adcf902fe5ac70845626baed8d2ab))
+
 ## [0.7.1](https://github.com/k8s-servant/kubedelos/compare/v0.7.0...v0.7.1) (2026-12-04)
 
 
