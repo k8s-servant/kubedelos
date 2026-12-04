@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/k8s-servant/kubedelos/compare/v0.7.0...v0.7.1) (2026-12-04)
+
+
+### Bug fixes
+
+* keep opentelemetry-api below 1.46 so the ui does not fail on every request ([04dd83d](https://github.com/k8s-servant/kubedelos/commit/04dd83d93ce2ed0c16cb6ed78b8cfd1f9389d9e8))
+
 ## [0.7.0](https://github.com/k8s-servant/kubedelos/compare/v0.6.1...v0.7.0) (2026-12-02)
 
 
