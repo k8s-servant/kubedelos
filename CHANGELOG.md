@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.7.0](https://github.com/k8s-servant/kubedelos/compare/v0.6.1...v0.7.0) (2026-12-02)
+
+
+### Features
+
+* email namespace owners their fixable critical and high findings each week ([a76a297](https://github.com/k8s-servant/kubedelos/commit/a76a297c38168b1682061cad77edde23ec09348a))
+
+
+### Bug fixes
+
+* read cron weekday numbers as cron does, with 0 and 7 as sunday ([a76a297](https://github.com/k8s-servant/kubedelos/commit/a76a297c38168b1682061cad77edde23ec09348a))
+
+
+### Documentation
+
+* verify each pypi file with its own pypi-attestations call ([#119](https://github.com/k8s-servant/kubedelos/issues/119)) ([1fc1634](https://github.com/k8s-servant/kubedelos/commit/1fc16345df744eac2ea7edd3346ee8869647c498))
+
 ## [0.6.1](https://github.com/k8s-servant/kubedelos/compare/v0.6.0...v0.6.1) (2026-11-29)
 
 
