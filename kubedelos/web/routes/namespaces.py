@@ -114,6 +114,7 @@ def namespaces(
         {
             "label": label,
             "numeric": key not in _TEXT,
+            "severity": key if key.upper() in SEVERITIES else None,
             "href": href(sort=key, dir=("asc" if desc else "desc") if key == sort else None),
             "aria_sort": ("descending" if desc else "ascending") if key == sort else None,
         }
@@ -126,7 +127,7 @@ def namespaces(
                 "namespace": r.namespace,
                 "owner": r.owner,
                 "team": r.team,
-                "cells": [(r.counts[s], findings(r, s) if r.counts[s] else None) for s in SEVERITIES],
+                "cells": [(s.lower(), r.counts[s], findings(r, s) if r.counts[s] else None) for s in SEVERITIES],
                 "total": r.total,
                 "total_href": findings(r) if r.total else None,
                 "images": r.images,

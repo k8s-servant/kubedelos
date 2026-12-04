@@ -1450,7 +1450,8 @@ select {
   }
 }
 
-/* Namespaces: the name is the row header, read like body text; counts line up on the right, zeros fade. */
+/* Namespaces: the name is the row header, read like body text; counts line up on the right, zeros fade. Each
+   severity column, header word and counts alike, takes that severity's colour. */
 
 .namespaces th[scope="row"] {
   border-bottom: 1px solid var(--line-soft);
@@ -1471,6 +1472,10 @@ select {
 
 .namespaces .zero {
   color: var(--muted);
+}
+
+.namespaces [class*="sev-"] a {
+  color: inherit;
 }
 
 .table-foot {

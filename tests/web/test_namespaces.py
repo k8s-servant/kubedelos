@@ -167,3 +167,16 @@ def test_the_form_s_any_severity_submits_an_empty_has(client, seed):
     assert response.status_code == 200 and _names(response.text) == ["web"]
     assert '<option value="">any severity</option>' in response.text
     assert client.get("/namespaces", params={"has": "SEVERE"}).status_code == 400  # a real bad value still is
+
+
+def test_each_severity_column_has_its_colour(client, seed):
+    _seed(seed)
+    html = client.get("/namespaces").text
+    head = html[html.index("<thead>") : html.index("</thead>")]
+    for name in ("Critical", "High", "Medium", "Low", "Unknown"):
+        assert re.search(rf'<th scope="col" class="num sev-{name.lower()}"[^>]*><a [^>]*>{name}</a>', head)
+    assert 'class="num">' in head and "sev-total" not in head  # Total and Images keep the plain look
+    web = next(row for row in _rows(html) if '<th scope="row">web</th>' in row)
+    assert re.search(r'<td class="num sev-high"><a [^>]*>2</a>', web)
+    assert re.search(r'<td class="num sev-low"><a [^>]*>1</a>', web)
+    assert re.search(r'<td class="num sev-critical"><span class="zero">0</span>', web)  # zeros stay muted
