@@ -35,6 +35,9 @@ dependencies = [
   "uvicorn>=0.54,<1",           # UI server
   "apscheduler>=3.11,<4",       # serve: the sweep schedule
   "mcp>=2.3,<3",                # kubedelos mcp: the read-only MCP server
+  # Not used directly: fastapi 0.165 calls opentelemetry's get_logger positionally, which 1.46.0 rejects on every
+  # request (fastapi discussion #16870). Lift the cap once a fixed fastapi is out.
+  "opentelemetry-api>=1.45,<1.46",
 ]
 
 [project.optional-dependencies]
