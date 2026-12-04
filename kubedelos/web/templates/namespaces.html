@@ -46,7 +46,7 @@
         <thead>
           <tr>
             {%- for h in headers %}
-            <th scope="col"{% if h.numeric %} class="num"{% endif %}{% if h.aria_sort %} aria-sort="{{ h.aria_sort }}"{% endif %}><a href="{{ h.href }}">{{ h.label }}</a></th>
+            <th scope="col"{% if h.numeric %} class="num{% if h.severity %} sev-{{ h.severity }}{% endif %}"{% endif %}{% if h.aria_sort %} aria-sort="{{ h.aria_sort }}"{% endif %}><a href="{{ h.href }}">{{ h.label }}</a></th>
             {%- endfor %}
           </tr>
         </thead>
@@ -56,8 +56,8 @@
             <th scope="row">{{ row.namespace }}</th>
             <td>{{ row.owner or "" }}</td>
             <td>{{ row.team or "" }}</td>
-            {%- for count, href in row.cells %}
-            <td class="num">{% if href %}<a href="{{ href }}">{{ count }}</a>{% else %}<span class="zero">{{ count }}</span>{% endif %}</td>
+            {%- for severity, count, href in row.cells %}
+            <td class="num sev-{{ severity }}">{% if href %}<a href="{{ href }}">{{ count }}</a>{% else %}<span class="zero">{{ count }}</span>{% endif %}</td>
             {%- endfor %}
             <td class="num">{% if row.total_href %}<a href="{{ row.total_href }}">{{ row.total }}</a>{% else %}<span class="zero">0</span>{% endif %}</td>
             <td class="num">{{ row.images }}</td>
