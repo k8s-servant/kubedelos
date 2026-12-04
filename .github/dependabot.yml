@@ -1,7 +1,11 @@
 version: 2
 updates:
+  # pyproject.toml only. The pip ecosystem also scans requirements files below its directory, which opened a second PR
+  # for every image lock bump; the entry below owns those.
   - package-ecosystem: pip
     directory: /
+    exclude-paths:
+      - "requirements/**"
     schedule:
       interval: weekly
     cooldown:
