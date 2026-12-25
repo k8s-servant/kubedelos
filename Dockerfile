@@ -1,7 +1,7 @@
 # Container image for `kubedelos serve`: the wheel in a virtualenv plus the pinned Trivy, checksum-verified at build
 # time, so the running pod downloads nothing and writes only to /data and /tmp.
 # Literal digest (not an ARG) so Dependabot can bump it.
-FROM python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67 AS base
+FROM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193 AS base
 
 FROM base AS builder
 WORKDIR /build
