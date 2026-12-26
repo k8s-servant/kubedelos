@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.2](https://github.com/k8s-servant/kubedelos/compare/v0.8.1...v0.8.2) (2026-12-26)
+
+
+### Build
+
+* **deps:** bump python from `5862d97` to `9d944bb` ([#136](https://github.com/k8s-servant/kubedelos/issues/136)) ([42d34f0](https://github.com/k8s-servant/kubedelos/commit/42d34f0ebd77c89a0f5ca56a16482196cda2ba0a))
+* **deps:** bump the image group in /requirements with 15 updates ([#138](https://github.com/k8s-servant/kubedelos/issues/138)) ([6e3945b](https://github.com/k8s-servant/kubedelos/commit/6e3945bd730e76b71ae3c653bca0e167b89662b2))
+
 ## [0.8.1](https://github.com/k8s-servant/kubedelos/compare/v0.8.0...v0.8.1) (2026-12-21)
 
 
